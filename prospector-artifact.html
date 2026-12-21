@@ -149,7 +149,6 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 };
 let saved = store.get("pf_saved", {});
-Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); });  // remove números antigos sem fonte
 let ui = store.get("pf_ui", {cat:CATS[0], city:""});
 let mapMode = true, vb = {x:0,y:0,w:1000}, results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
 
@@ -443,6 +442,8 @@ $("#screen").addEventListener("click", e=>{
 });
 $("#screen").addEventListener("keydown", e=>{ if(e.key==="Enter" && e.target.classList?.contains("card")) openCard(e.target.dataset.k); if(e.key==="Enter" && e.target.id==="city") search(); });
 
+// limpa números e redes antigos sem fonte (roda depois de todas as definições)
+try{ Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); }); }catch(e){ console.error(e); }
 draw(); persist();
 </script>
 </body>
