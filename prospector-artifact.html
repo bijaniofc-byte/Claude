@@ -42,6 +42,7 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 
 /* conteúdo */
 .screen{flex:1;overflow-y:auto;padding:18px 16px 24px;display:flex;flex-direction:column;gap:16px}
+.screen>*{flex-shrink:0}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{font-size:12px;color:var(--mut);letter-spacing:.06em;text-transform:uppercase}
 input[type=text]{width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:14px 15px;font-size:16px}
@@ -74,6 +75,17 @@ input[type=text]::placeholder{color:#5f7469}
 @keyframes s{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
 .busy{display:flex;gap:12px;align-items:center;color:var(--mut)}
+
+/* mapa */
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--ink-2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{background:none;border:0;border-radius:9px;padding:9px;font-weight:600;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--forest-2);color:#fff}
+.mapbox{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#16221d,#0d1210);touch-action:none;user-select:none}
+.mapbox svg{display:block;width:100%;aspect-ratio:1/1;cursor:grab}
+.mapbox .zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+.mapbox .zoom button{width:40px;height:40px;border-radius:12px;border:1px solid var(--line);background:var(--ink-2);font-size:20px;font-weight:600}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mut);flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 
 /* navegação */
 nav{display:grid;grid-template-columns:1fr 1fr;background:var(--ink-2);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
@@ -132,7 +144,7 @@ const store = {
 };
 let saved = store.get("pf_saved", {});
 let ui = store.get("pf_ui", {cat:CATS[0], city:""});
-let results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
+let mapMode = true, vb = {x:0,y:0,w:1000}, results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
 
 const keyOf = b => (b.nome+"|"+(b.endereco||"")).toLowerCase();
 const hasSite = b => !!httpsOnly(b.site) && !/facebook\.com|instagram\.com|linktr\.ee|wa\.me/i.test(b.site);
@@ -164,11 +176,12 @@ async function search(){
   try{
     const s = await getSample();
     const prompt = `Use a busca na web para encontrar até 8 estabelecimentos reais do ramo "${ui.cat}" em ${ui.city}, Brasil, que estejam cadastrados no Google Maps. Prefira pequenos negócios locais, não grandes redes.
-Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"","nota":número ou null,"avaliacoes":número ou null,"site":"endereço do site oficial começando com https:// ou vazio","instagram":"usuário ou link, ou vazio"}.
-Regras: use apenas empresas que apareceram nos resultados da busca. Nunca invente telefone, nota ou site: se não achou, deixe vazio ou null.`;
+Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"","nota":número ou null,"avaliacoes":número ou null,"site":"endereço do site oficial começando com https:// ou vazio","instagram":"usuário ou link, ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null}.
+Regras: use apenas empresas que apareceram nos resultados da busca. Nunca invente telefone, nota ou site: se não achou, deixe vazio ou null. Para lat e lon, informe só se aparecerem nas fontes ou se você souber o local com segurança.`;
     const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
     const arr = Array.isArray(out) ? out : (out && Array.isArray(out.empresas) ? out.empresas : []);
-    results = arr.filter(b=>b && b.nome).map(b=>({nome:String(b.nome), endereco:String(b.endereco||""), telefone:String(b.telefone||""), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:String(b.site||""), instagram:String(b.instagram||"")}));
+    results = arr.filter(b=>b && b.nome).map(b=>({nome:String(b.nome), endereco:String(b.endereco||""), telefone:String(b.telefone||""), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:String(b.site||""), instagram:String(b.instagram||""), lat:(typeof b.lat==="number"&&b.lat>-35&&b.lat<6)?b.lat:null, lon:(typeof b.lon==="number"&&b.lon>-75&&b.lon<-30)?b.lon:null}));
+    mapMode = true; vb = {x:0,y:0,w:1000};
     results.sort((a,b)=>Number(hasSite(a))-Number(hasSite(b)));
     if(!results.length) errMsg="Não encontrei empresas. Tente outra cidade ou outro ramo.";
   }catch(e){ errMsg = explain(e); }
@@ -232,10 +245,60 @@ function draw(){
     <button class="btn main" id="go" ${busy?"disabled":""}>${busy?"Buscando…":"Buscar "+esc(ui.cat.toLowerCase())}</button>
     ${errMsg?`<div class="err" role="alert">${esc(errMsg)}</div>`:""}
     ${busy?`<div class="busy"><div class="spin"></div>Pesquisando na web. Leva cerca de 30 segundos.</div>`:""}
-    ${results.length?`<div class="sect">Resultados<span>${results.filter(b=>!hasSite(b)).length} sem site</span></div><div class="list">${results.map(b=>cardHtml(b,keyOf(b))).join("")}</div>
+    ${results.length?`<div class="sect">Resultados<span>${results.filter(b=>!hasSite(b)).length} sem site</span></div>
+      <div class="seg" role="group" aria-label="Modo"><button id="mMap" aria-pressed="${mapMode}">Mapa</button><button id="mList" aria-pressed="${!mapMode}">Lista</button></div>
+      ${mapMode?`<div class="mapbox" id="mapbox"></div>
+        <div class="legend"><span><i style="background:var(--brass)"></i>Sem site</span><span><i style="background:var(--mint)"></i>Tem site</span></div>
+        <a class="btn main" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver todos no Google Maps</a>
+        <p class="note">O mapa acima mostra a posição aproximada. O botão abre o Google Maps de verdade com todas as empresas como paradas de uma rota, e você navega, dá zoom e vê o Street View.</p>`
+      :`<div class="list">${results.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`}
       <p class="note">Empresas sem site aparecem primeiro. Os dados vêm de pesquisa na web, confira no Google Maps antes de contatar.</p>`:""}
     ${!results.length&&!busy&&!errMsg?`<div class="empty">Escolha um ramo, digite a cidade e toque em buscar.</div>`:""}`;
+  if(results.length && mapMode) drawMap();
 }
+
+/* ---------- mapa ---------- */
+function allMapsUrl(){
+  const q = r => encodeURIComponent(r.nome+" "+(r.endereco||ui.city));
+  const l = results.slice(0,10);
+  if(l.length===1) return mapsUrl(l[0]);
+  const mid = l.slice(1,-1).map(q).join("%7C");
+  return "https://www.google.com/maps/dir/?api=1&travelmode=driving&origin="+q(l[0])+"&destination="+q(l[l.length-1])+(mid?"&waypoints="+mid:"");
+}
+function proj(){
+  const p = results.filter(b=>b.lat!=null&&b.lon!=null); if(!p.length) return null;
+  const lat0 = p.reduce((a,b)=>a+b.lat,0)/p.length, k = Math.cos(lat0*Math.PI/180);
+  const xs = p.map(b=>b.lon*k), ys = p.map(b=>-b.lat);
+  const minx=Math.min(...xs), maxx=Math.max(...xs), miny=Math.min(...ys), maxy=Math.max(...ys);
+  const span = Math.max(maxx-minx, maxy-miny, 0.004), s = 760/span;
+  const cx=(minx+maxx)/2, cy=(miny+maxy)/2;
+  return b => ({x:500+(b.lon*k-cx)*s, y:500+(-b.lat-cy)*s});
+}
+function drawMap(){
+  const box = $("#mapbox"); if(!box) return;
+  const P = proj();
+  if(!P){ box.innerHTML = '<div class="empty" style="border:0">As fontes não trouxeram a posição destas empresas. Use o botão do Google Maps abaixo ou a lista.</div>'; return; }
+  const u = vb.w/1000;
+  let g = "";
+  for(let i=0;i<=10;i++){ const p=i*100; g += `<path d="M${p} 0V1000M0 ${p}H1000" stroke="#22302a" stroke-width="${1*u}" fill="none"/>`; }
+  const pins = results.filter(b=>b.lat!=null&&b.lon!=null).map(b=>{
+    const {x,y}=P(b), k=keyOf(b), c=hasSite(b)?"#9fd4b8":"#d8b868", n=b.nome.length>20?b.nome.slice(0,19)+"…":b.nome;
+    return `<g data-k="${esc(k)}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${24*u}" fill="transparent"/><circle cx="${x}" cy="${y}" r="${11*u}" fill="${c}" stroke="#111513" stroke-width="${3*u}"/><text x="${x}" y="${y-17*u}" text-anchor="middle" font-size="${15*u}" font-weight="600" fill="#e9f0eb" stroke="#111513" stroke-width="${4*u}" paint-order="stroke" font-family="Manrope,sans-serif">${esc(n)}</text></g>`;
+  }).join("");
+  box.innerHTML = `<svg viewBox="${vb.x} ${vb.y} ${vb.w} ${vb.w}" role="img" aria-label="Mapa com as empresas encontradas">${g}${pins}</svg>
+    <div class="zoom"><button data-z="in" aria-label="Aproximar">+</button><button data-z="out" aria-label="Afastar">−</button><button data-z="reset" aria-label="Ver tudo" style="font-size:13px">Tudo</button></div>`;
+}
+(function(){
+  let drag=null;
+  const sc = $("#screen");
+  sc.addEventListener("pointerdown", e=>{ const svg=e.target.closest("#mapbox svg"); if(!svg) return; drag={x:e.clientX,y:e.clientY,vx:vb.x,vy:vb.y,moved:false,k:e.target.closest("[data-k]")?.dataset.k}; });
+  sc.addEventListener("pointermove", e=>{ if(!drag) return; const svg=$("#mapbox svg"); const f=vb.w/svg.clientWidth, dx=e.clientX-drag.x, dy=e.clientY-drag.y; if(Math.abs(dx)+Math.abs(dy)>6) drag.moved=true; if(drag.moved){ vb.x=drag.vx-dx*f; vb.y=drag.vy-dy*f; svg.setAttribute("viewBox",`${vb.x} ${vb.y} ${vb.w} ${vb.w}`); } });
+  const end = ()=>{ if(!drag) return; const d=drag; drag=null; if(d.moved) drawMap(); else if(d.k) openCard(d.k); };
+  sc.addEventListener("pointerup", end); sc.addEventListener("pointercancel", ()=>{drag=null;});
+  sc.addEventListener("click", e=>{
+    const z = e.target.closest("[data-z]"); if(z){ const c={x:vb.x+vb.w/2,y:vb.y+vb.w/2}; const f=z.dataset.z==="in"?0.6:z.dataset.z==="out"?1.6:null; if(f===null) vb={x:0,y:0,w:1000}; else{ vb.w=Math.min(4000,Math.max(60,vb.w*f)); vb.x=c.x-vb.w/2; vb.y=c.y-vb.w/2; } drawMap(); }
+  });
+})();
 
 function openSheet(k){
   const v = saved[k]; if(!v) return;
@@ -279,18 +342,20 @@ function openSheet(k){
   q("#mCopy")?.addEventListener("click", ()=>copy(q("#msg").value));
   q("#msg")?.addEventListener("input", e=>{ v.msg=e.target.value; persist(); const a=q("#mWa"); if(a){ let d=(b.telefone||"").replace(/\D/g,"").replace(/^0+/,""); if(!d.startsWith("55")) d="55"+d; a.href="https://wa.me/"+d+"?text="+encodeURIComponent(v.msg); } });
 }
+function openCard(k){ if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b){ saved[k]={biz:b,status:"novo",note:""}; persist(); } } openSheet(k); }
 function closeSheet(){ $("#scrim").classList.add("hidden"); }
 
 /* ---------- eventos ---------- */
 $("#scrim").addEventListener("click", e=>{ if(e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
+$("#screen").addEventListener("click", e=>{ if(e.target.closest("#mMap")){ mapMode=true; draw(); } else if(e.target.closest("#mList")){ mapMode=false; draw(); } });
 $("#navSearch").onclick = ()=>{ view="search"; draw(); };
 $("#navSaved").onclick = ()=>{ view="saved"; draw(); };
 $("#screen").addEventListener("click", e=>{
   const c = e.target.closest("[data-cat]"); if(c){ ui.city=($("#city")?.value||ui.city); ui.cat=c.dataset.cat; persist(); draw(); return; }
   if(e.target.closest("#go")){ search(); return; }
   const card = e.target.closest(".card");
-  if(card){ const k=card.dataset.k; if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b){ saved[k]={biz:b,status:"novo",note:""}; persist(); } } openSheet(k); }
+  if(card) openCard(card.dataset.k);
 });
 $("#screen").addEventListener("keydown", e=>{ if(e.key==="Enter" && e.target.id==="city") search(); });
 
