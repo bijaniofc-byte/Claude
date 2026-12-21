@@ -190,8 +190,11 @@ input.plain[type=text]{padding-left:14px}
 .pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);font:700 12px var(--body);border:2px solid var(--ink);box-shadow:0 3px 8px rgba(0,0,0,.5);color:#14110a;background:var(--brass)}
 .pin b{transform:rotate(45deg)}
 .pin.tem{background:var(--mint)}.pin.ver{background:#90a197}
+.pin.aprox{background:var(--ink-2);border-color:var(--brass);color:var(--brass)}
+.pin.lugar{background:var(--mint)}
+.pin.lugar b{width:11px;height:11px;border-radius:50%;background:var(--ink)}
 .mlabel{white-space:nowrap;font:600 11px var(--body);color:#7d9287;text-shadow:0 0 3px #0b100e,0 0 3px #0b100e;transform:translate(-50%,-50%);width:max-content;pointer-events:none}
-.mlabel.on{color:var(--txt);font-size:13px}
+.mlabel.on{color:#fff;font-size:13px}
 .steps{display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;color:var(--mut)}
 .steps span{display:flex;align-items:center;gap:8px}
 .steps i{width:9px;height:9px;border-radius:50%;background:var(--line-2);flex:none}
@@ -205,7 +208,7 @@ input.plain[type=text]{padding-left:14px}
 .pick{flex:none;width:44px;min-height:44px;margin:-6px -4px -6px -10px;display:grid;place-items:center;cursor:pointer}
 .pick input{width:20px;height:20px;accent-color:var(--green)}
 .tools{display:grid;gap:8px}
-.tools .f3{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.tools .f3{display:grid;gap:8px}
 .tools select{padding:10px 8px;font-size:13px}
 .actbar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--ink-3);border:1px solid var(--line-2);border-radius:14px;padding:10px;z-index:5;box-shadow:0 -10px 30px -10px #000}
 .actbar b{flex:1 1 100%;font-size:13px}
@@ -232,6 +235,7 @@ input.plain[type=text]{padding-left:14px}
 .card .pick{align-self:flex-start}
 .help{display:grid;gap:14px;padding-left:22px}
 .help p{color:var(--mut);font-size:14px;margin-top:2px}
+@media (max-width:899px){.mapfirst>.col:last-child{order:-1}.mapfirst .mapbox{height:min(44vh,340px)}}
 @media (min-width:900px){
   .kpis .stat:last-child{grid-column:auto}
   body{display:grid;grid-template:auto 1fr / 232px 1fr;grid-template-areas:"top main" "nav main"}
@@ -245,7 +249,7 @@ input.plain[type=text]{padding-left:14px}
   .mapbox{height:560px}
   .kpis{grid-template-columns:repeat(5,1fr)}
   .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
-  .tools{grid-template-columns:1fr 300px}
+  .tools{grid-template-columns:1fr 200px}
   .actbar b{flex:1}.actbar .btn{flex:0 0 auto}
   .scrim{justify-content:flex-end;align-items:stretch}
   .sheet{width:480px;max-height:100%;border-radius:20px 0 0 20px}
