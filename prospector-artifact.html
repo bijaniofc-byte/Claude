@@ -145,6 +145,12 @@ textarea:focus,select:focus{border-color:var(--green);outline:none;box-shadow:0 
 .row{display:flex;gap:8px;flex-wrap:wrap}
 .row>*{flex:1 1 140px}
 select{width:100%;background:var(--ink);border:1px solid var(--line-2);border-radius:12px;padding:12px;font-size:15px;color:var(--txt)}
+.grp{display:flex;flex-direction:column;gap:8px}
+.grp h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);font-weight:700}
+.wrapchips{display:flex;flex-wrap:wrap;gap:8px}
+.gear{margin-left:auto;background:var(--ink-3);border:1px solid var(--line-2);border-radius:12px;width:40px;height:40px;display:grid;place-items:center;color:var(--mut)}
+.gear svg{width:20px;height:20px}
+.lk{word-break:break-all;font-size:13px;color:var(--mint);background:var(--ink);border:1px solid var(--line-2);border-radius:10px;padding:10px}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--forest-2);border:1px solid var(--green);padding:10px 16px;border-radius:12px;font-weight:700;font-size:14px;z-index:40;box-shadow:0 10px 30px -10px #000}
 </style>
 </head>
@@ -153,7 +159,8 @@ select{width:100%;background:var(--ink);border:1px solid var(--line-2);border-ra
 <header class="top">
   <div class="brand">
     <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
-    <div><b>Prospector</b><small>Felipe Bijani · Sites para pequenas empresas</small></div>
+    <div><b>Prospector</b><small>Felipe Bijani · Criador de sites</small></div>
+    <button class="gear" id="gear" aria-label="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
 
@@ -168,7 +175,22 @@ select{width:100%;background:var(--ink);border:1px solid var(--line-2);border-ra
 
 <script>
 "use strict";
-const CATS = ["Restaurantes","Veterinários","Pet shops","Salões de beleza","Barbearias","Academias","Dentistas","Farmácias","Oficinas mecânicas","Padarias","Advogados","Imobiliárias","Pousadas","Lojas de roupa","Floriculturas"];
+const GROUPS = [
+  ["Artes marciais e luta",["Academias de boxe","Muay thai","Jiu-jitsu","Judô","Karatê","Taekwondo","Capoeira","MMA","Krav maga","Kung fu","Escolas de lutas (várias modalidades)","Boxe e kickboxing","Aikido","Wrestling e luta olímpica"]],
+  ["Esporte e fitness",["Academias de musculação","Crossfit e funcional","Pilates","Yoga","Natação","Escolinhas de futebol","Quadras e arenas","Beach tennis e tênis","Escolas de dança","Ginástica e treinamento personalizado","Skate e patinação","Escalada","Ciclismo e lojas de bike","Pesca e esportes ao ar livre"]],
+  ["Alimentação",["Restaurantes","Lanchonetes","Pizzarias","Hamburguerias","Padarias","Confeitarias e doces","Cafeterias","Açaí e sorveterias","Churrascarias","Restaurantes japoneses","Marmitarias","Bares e botecos","Açougues","Hortifrutis","Mercados e mercearias","Adegas e distribuidoras de bebidas","Docerias e bolos por encomenda"]],
+  ["Beleza e bem-estar",["Salões de beleza","Barbearias","Esmalterias e manicure","Estética e depilação","Design de sobrancelhas","Clínicas de estética","Massagem e spa","Estúdios de tatuagem e piercing","Perfumarias e cosméticos","Studios de maquiagem","Salões afro e cacheados"]],
+  ["Saúde",["Dentistas","Clínicas médicas","Psicólogos e terapeutas","Fisioterapia","Nutricionistas","Farmácias","Laboratórios de exames","Óticas","Clínicas veterinárias","Pet shops","Banho e tosa","Fonoaudiologia","Acupuntura e quiropraxia","Clínicas de reabilitação"]],
+  ["Casa e serviços",["Eletricistas","Encanadores","Chaveiros","Marcenarias e móveis planejados","Marmorarias","Vidraçarias","Serralherias","Pintores","Dedetização","Lavanderias","Limpeza e diaristas","Jardinagem e paisagismo","Piscinas","Ar-condicionado","Mudanças e fretes","Construtoras e reformas","Materiais de construção","Gesso e forro","Energia solar","Decoração e interiores"]],
+  ["Automotivo",["Oficinas mecânicas","Auto elétrica","Funilaria e pintura","Lava-rápido e estética automotiva","Borracharias","Auto peças","Revendas de carros","Oficinas de motos","Autoescolas","Guinchos","Som e acessórios automotivos"]],
+  ["Comércio",["Lojas de roupa","Calçados","Moda infantil","Moda fitness","Joalherias e semijoias","Floriculturas","Papelarias","Livrarias","Brinquedos","Celulares e eletrônicos","Assistência técnica","Informática","Lojas de móveis","Colchões","Presentes e utilidades","Artigos esportivos","Agropecuárias","Artigos para festas","Lojas de tintas","Óticas e relojoarias"]],
+  ["Profissionais e empresas",["Advogados","Contadores","Imobiliárias","Corretores de seguros","Despachantes","Arquitetos","Engenheiros","Fotógrafos e filmagem","Gráficas","Agências de marketing","Consultorias","Escritórios de cobrança e crédito"]],
+  ["Educação e crianças",["Escolas de idiomas","Escolas particulares","Creches e berçários","Reforço escolar","Cursos profissionalizantes","Escolas de música","Buffets infantis","Escolas de informática","Escolas de culinária"]],
+  ["Eventos e turismo",["Buffets e eventos","Salões de festa","DJs e som","Decoração de festas","Cerimonial e casamentos","Pousadas","Hotéis","Agências de viagem","Chácaras e espaços para eventos","Aluguel de brinquedos e equipamentos"]],
+  ["Comunidade",["Igrejas","Associações e ONGs","Cooperativas","Sindicatos","Clubes e sociedades"]]
+];
+const CATS = GROUPS.flatMap(g=>g[1]);
+const POP = ["Academias de boxe","Muay thai","Jiu-jitsu","Restaurantes","Barbearias","Salões de beleza","Clínicas veterinárias","Oficinas mecânicas","Dentistas"];
 const STATUS = {novo:"Novo",contatado:"Contatado",respondeu:"Respondeu",fechado:"Fechado",descartado:"Descartado"};
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -180,6 +202,8 @@ const store = {
 };
 let saved = store.get("pf_saved", {});
 let ui = store.get("pf_ui", {cat:CATS[0], city:""});
+const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
+let me = store.get("pf_me", "");
 let mapMode = true, vb = {x:0,y:0,w:1000}, results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
 
 const digits = s => String(s||"").replace(/\D/g,"").replace(/^0+/,"");
@@ -256,7 +280,7 @@ async function round(){
   try{
     const s = await getSample();
     const found = results.map(b=>b.nome).join("; ");
-    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${ui.cat}" em ${ui.city}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, cobrindo bairros diferentes da cidade. Prefira pequenos negócios locais, mas inclua qualquer um que esteja funcionando.${found?`\nJá listados, NÃO repita: ${found}.`:""}
+    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${ui.cat}" em ${ui.city}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, cobrindo bairros diferentes da cidade. Prefira pequenos negócios locais, mas inclua qualquer um que esteja funcionando. Inclua também negócios que oferecem esse serviço ou modalidade, mesmo que o nome da empresa não cite o ramo.${found?`\nJá listados, NÃO repita: ${found}.`:""}
 Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"telefone com DDD exatamente como aparece na fonte, ou vazio","whatsapp":"número de WhatsApp com DDD SOMENTE se a fonte o apresentar como WhatsApp (botão, link wa.me ou texto 'WhatsApp'), senão vazio","fonteContato":"https:// da página onde você viu esse telefone ou WhatsApp, ou vazio","nota":número ou null,"avaliacoes":número ou null,"site":"site oficial começando com https:// ou vazio","instagram":"link do perfil ou vazio","facebook":"link da página ou vazio","tiktok":"link ou vazio","youtube":"link ou vazio","linkedin":"link ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null,"situacao":"funcionando","evidencia":"o que mostra que está aberto, como avaliações recentes, horário de funcionamento publicado ou perfil ativo","fonte":"https:// de onde veio a confirmação"}.
 Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da busca e que estão funcionando agora. Exclua as fechadas definitivamente, as temporariamente fechadas, as que mudaram de endereço sem confirmação e qualquer uma em que você tenha dúvida. Procure o telefone e o WhatsApp de cada empresa (Google Maps, site oficial, Instagram, Facebook). Só informe um número se você o viu escrito em uma fonte atual e ativa da empresa, e só marque como WhatsApp se a fonte disser que é WhatsApp. Não deduza WhatsApp só porque o número é celular. Para as redes sociais, informe o link do perfil oficial da própria empresa, visto no site dela, no Google Maps ou nos resultados da busca, e nunca de homônimos de outra cidade. Se não tiver certeza de que o perfil é desta empresa, deixe vazio. Se duas fontes mostram números diferentes ou o número parece antigo, deixe vazio. Nunca invente empresa, telefone, WhatsApp, nota ou site: se não achou o dado, deixe vazio ou null. Para lat e lon, informe só se vier das fontes. Se não houver mais empresas confirmadas, responda [].`;
     const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
@@ -348,7 +372,8 @@ function draw(){
       <h2>Encontre empresas que precisam de um site</h2>
       <p class="sub">Escolha o ramo e a cidade. O app pesquisa, confirma e escreve a mensagem.</p>
       <div class="field"><label>Ramo</label>
-        <div class="chips" role="group" aria-label="Ramo">${CATS.map(c=>`<button class="chip" aria-pressed="${c===ui.cat}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+        <div class="chips" role="group" aria-label="Ramo">${[...new Set([ui.cat,...POP])].map(c=>`<button class="chip" aria-pressed="${c===ui.cat}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+        <button class="btn sm" id="allCats" style="margin-top:2px">Ver todos os ramos (${CATS.length})</button>
       </div>
       <div class="field"><label for="city">Cidade ou bairro</label><div class="inwrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg><input type="text" id="city" placeholder="Ex.: Campinas, SP" value="${esc(ui.city)}" autocomplete="off"></div></div>
       <button class="btn main" id="go" ${busy?"disabled":""}>${busy?"Buscando…":"Buscar "+esc(ui.cat.toLowerCase())}</button>
@@ -442,6 +467,12 @@ function openSheet(k){
       <div class="box"><h4>Mensagem pronta (você pode editar)</h4><textarea id="msg">${esc(v.msg)}</textarea>
         <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa?`<a class="btn sm" id="mWa" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:""}<button class="btn sm" id="mAgain">Gerar outra</button></div>
       </div>
+      <div class="box"><h4>Link para o cliente</h4>
+        <p class="note">Uma página de apresentação com o nome da empresa e botões que abrem o WhatsApp com você. Envie por mensagem ou e-mail. Se o cliente não abrir o link, converse direto pelo WhatsApp dele.</p>
+        <div class="lk" id="lkUrl">${esc(clientLink(b))}</div>
+        ${validBR(me)?"":`<p class="note" style="color:var(--brass)">Você ainda não salvou seu WhatsApp. Toque na engrenagem no topo para adicionar, senão o botão do cliente não abre a conversa.</p>`}
+        <div class="row"><button class="btn sm" id="lkCopy">Copiar link</button><button class="btn sm" id="lkAdd">Colocar na mensagem</button></div>
+      </div>
       ${r.fontes.length?`<p class="note">Fontes: ${r.fontes.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:var(--mint)">${esc(new URL(u).hostname)}</a>`).join(" · ")}</p>`:""}
     `:""}
     <div class="box"><h4>Acompanhamento</h4>
@@ -458,20 +489,56 @@ function openSheet(k){
   q("#doResearch")?.addEventListener("click", ()=>research(b));
   q("#mAgain")?.addEventListener("click", ()=>{ v.r=null; research(b); });
   q("#mCopy")?.addEventListener("click", ()=>copy(q("#msg").value));
+  q("#lkCopy")?.addEventListener("click", ()=>copy(clientLink(b),"Link copiado"));
+  q("#lkAdd")?.addEventListener("click", ()=>{ const ta=q("#msg"); if(!ta.value.includes(CLIENT_URL)){ ta.value = ta.value.trimEnd()+"\n\nPreparei uma página para vocês: "+clientLink(b); v.msg=ta.value; persist(); q("#msg").dispatchEvent(new Event("input")); toast("Link colocado na mensagem"); } });
   q("#msg")?.addEventListener("input", e=>{ v.msg=e.target.value; persist(); const a=q("#mWa"); if(a) a.href=waUrl(b,v.msg); });
 }
+function slugOf(s){ return String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,48).replace(/-+$/,""); }
+function clientLink(b){ const n = validBR(me); return CLIENT_URL+"#l-"+slugOf(b.nome)+(n?"-w55"+n:""); }
+function openSettings(){
+  $("#sheet").innerHTML = `<div class="grab"></div><h2>Ajustes</h2>
+    <div class="field"><label for="meNum">Seu WhatsApp (com DDD)</label><input type="text" id="meNum" inputmode="tel" placeholder="(19) 99999-0000" value="${esc(me)}" style="padding-left:14px"></div>
+    <p class="note">Esse número vai dentro do link que você manda para o cliente, para o botão "Conversar no WhatsApp" abrir a conversa com você. Fica salvo só neste aparelho.</p>
+    <div class="row"><button class="btn main sm" id="meSave">Salvar</button><button class="btn sm" id="meClose">Fechar</button></div>`;
+  $("#scrim").classList.remove("hidden");
+  $("#meClose").onclick = closeSheet;
+  $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; store.set("pf_me", me); closeSheet(); toast("Salvo"); };
+}
 function openCard(k){ if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b){ saved[k]={biz:b,status:"novo",note:""}; persist(); } } openSheet(k); }
+const norm2 = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+function pickerList(q){
+  const nq = norm2(q.trim()); let html = "", any = false;
+  GROUPS.forEach(([g,items])=>{
+    const f = items.filter(c=>!nq || norm2(c).includes(nq) || norm2(g).includes(nq));
+    if(!f.length) return; any = true;
+    html += `<div class="grp"><h4>${esc(g)}</h4><div class="wrapchips">${f.map(c=>`<button class="chip" aria-pressed="${c===ui.cat}" data-pick="${esc(c)}">${esc(c)}</button>`).join("")}</div></div>`;
+  });
+  if(q.trim() && !CATS.some(c=>norm2(c)===nq)) html += `<div class="grp"><h4>Outro ramo</h4><div class="wrapchips"><button class="chip" data-pick="${esc(q.trim())}">Usar “${esc(q.trim())}”</button></div></div>`;
+  return html || '<div class="empty">Nada encontrado.</div>';
+}
+function openPicker(){
+  $("#sheet").innerHTML = `<div class="grab"></div><h2>Escolha o ramo</h2>
+    <p class="note">${CATS.length} ramos. Se o seu não estiver na lista, digite e use “Outro ramo”.</p>
+    <div class="inwrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input type="text" id="catq" placeholder="Buscar: jiu-jitsu, pizzaria, dentista…" autocomplete="off"></div>
+    <div id="pkList">${pickerList("")}</div>
+    <button class="btn sm" id="pkClose">Fechar</button>`;
+  $("#scrim").classList.remove("hidden");
+  $("#catq").addEventListener("input", e=>{ $("#pkList").innerHTML = pickerList(e.target.value); });
+  $("#pkClose").onclick = closeSheet;
+}
 function closeSheet(){ $("#scrim").classList.add("hidden"); }
 
 /* ---------- eventos ---------- */
-$("#sheet").addEventListener("click", e=>{ const cp=e.target.closest("[data-copy]"); if(cp) copy(cp.dataset.copy,"Número copiado. Cole no discador."); });
+$("#sheet").addEventListener("click", e=>{ const pk=e.target.closest("[data-pick]"); if(pk){ ui.city=($("#city")?.value||ui.city); ui.cat=pk.dataset.pick; persist(); closeSheet(); draw(); return; } const cp=e.target.closest("[data-copy]"); if(cp) copy(cp.dataset.copy,"Número copiado. Cole no discador."); });
 $("#scrim").addEventListener("click", e=>{ if(e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
 $("#screen").addEventListener("click", e=>{ if(e.target.closest("#mMap")){ mapMode=true; draw(); } else if(e.target.closest("#mList")){ mapMode=false; draw(); } });
+$("#gear").onclick = openSettings;
 $("#navSearch").onclick = ()=>{ view="search"; draw(); };
 $("#navSaved").onclick = ()=>{ view="saved"; draw(); };
 $("#screen").addEventListener("click", e=>{
   const c = e.target.closest("[data-cat]"); if(c){ ui.city=($("#city")?.value||ui.city); ui.cat=c.dataset.cat; persist(); draw(); return; }
+  if(e.target.closest("#allCats")){ ui.city=($("#city")?.value||ui.city); openPicker(); return; }
   if(e.target.closest("#go")){ search(); return; }
   if(e.target.closest("#more")){ round(); return; }
   const cp = e.target.closest("[data-copy]"); if(cp){ copy(cp.dataset.copy,"Número copiado. Cole no discador."); return; }

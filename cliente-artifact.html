@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Apresentação de sites para empresas</title>
+<meta name="claude:search" content="Página de apresentação para o dono de uma pequena empresa, feita por um criador de sites. Explica o que um site profissional entrega, como o trabalho funciona em três passos e tem botões para conversar pelo WhatsApp. Visual escuro em verde floresta e preto suave, pensado para celular.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: página única de rolagem para o cliente, marca no topo, blocos curtos, barra de WhatsApp fixa embaixo */
+:root{
+  --ink:#0e1210; --ink-2:#141a17; --ink-3:#1a221e; --forest:#0f3a2b; --forest-2:#17543e; --green:#1f7a58;
+  --mint:#8fd0b0; --txt:#e8eee9; --mut:#8a9d92; --line:#232e29; --line-2:#2e3b35; --brass:#d9b96e;
+  --display:"Fraunces",Georgia,serif; --body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--ink);color:var(--txt);font:16px/1.6 var(--body);-webkit-text-size-adjust:100%}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 18px}
+header{background:linear-gradient(180deg,#10261d,#0e1a15);border-bottom:1px solid var(--line);padding:calc(12px + env(safe-area-inset-top)) 0 12px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:40px;height:40px;border-radius:12px;background:linear-gradient(145deg,var(--green),var(--forest));display:grid;place-items:center;box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.logo svg{width:22px;height:22px;color:#e8f6ee}
+.brand b{display:block;font:600 18px/1.1 var(--display)}
+.brand small{display:block;margin-top:3px;color:var(--mut);font-size:12px}
+.hero{padding:34px 0 8px}
+.eyebrow{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mint);font-weight:700}
+h1{font:600 29px/1.15 var(--display);margin-top:10px;text-wrap:balance}
+.lead{margin-top:14px;color:#c3d1c8;font-size:17px;text-wrap:pretty}
+section{padding:30px 0 0}
+h2{font:600 24px/1.2 var(--display);text-wrap:balance}
+.grid{margin-top:16px;display:grid;gap:10px}
+.item{background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;gap:14px}
+.ic{flex:none;width:42px;height:42px;border-radius:12px;background:var(--forest);border:1px solid #1d4f3c;display:grid;place-items:center;color:var(--mint)}
+.ic svg{width:22px;height:22px}
+.item h3{font:700 16px/1.3 var(--body)}
+.item p{margin-top:3px;color:var(--mut);font-size:14.5px}
+ol{list-style:none;margin-top:16px;display:grid;gap:10px;counter-reset:s}
+li.step{counter-increment:s;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:16px 16px 16px 62px;position:relative}
+li.step::before{content:counter(s);position:absolute;left:16px;top:14px;width:34px;height:34px;border-radius:10px;background:var(--forest-2);display:grid;place-items:center;font:600 17px var(--display)}
+li.step b{display:block}
+li.step span{color:var(--mut);font-size:14.5px}
+.ask{margin-top:16px;display:grid;gap:8px}
+.q{display:flex;justify-content:space-between;align-items:center;gap:12px;text-decoration:none;color:var(--txt);background:var(--ink-3);border:1px solid var(--line-2);border-radius:14px;padding:15px 16px;font-weight:600}
+.q svg{width:18px;height:18px;color:var(--mint);flex:none}
+.q.off{opacity:.5;pointer-events:none}
+.bar{position:fixed;left:0;right:0;bottom:0;background:rgba(14,18,16,.94);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:12px 18px calc(12px + env(safe-area-inset-bottom))}
+.cta{max-width:560px;margin:0 auto;display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;border-radius:14px;background:linear-gradient(180deg,#228560,#18614a);border:1px solid #2b9470;color:#fff;font-weight:700;font-size:16px;text-decoration:none}
+.cta svg{width:22px;height:22px}
+.cta.off{background:var(--ink-3);border-color:var(--line-2);color:var(--mut);pointer-events:none}
+.note{margin-top:12px;color:var(--mut);font-size:13px}
+footer{padding:30px 0 6px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+
+<header><div class="wrap"><div class="brand">
+  <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
+  <div><b>Felipe Bijani</b><small>Criador de sites para pequenas empresas</small></div>
+</div></div></header>
+
+<main class="wrap">
+  <div class="hero">
+    <p class="eyebrow">Apresentação</p>
+    <h1 id="hello">Olá! Preparei esta página para você.</h1>
+    <p class="lead">Eu crio sites profissionais para pequenas empresas, para computador e celular, em várias cidades. Aqui você vê em poucos minutos o que um site pode fazer pelo seu negócio.</p>
+  </div>
+
+  <section>
+    <h2>O que um site entrega</h2>
+    <div class="grid">
+      <div class="item"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg></span><div><h3>Aparecer quando procuram</h3><p>Quem pesquisa o seu ramo na sua cidade encontra a sua empresa, com endereço, horário e serviços.</p></div></div>
+      <div class="item"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg></span><div><h3>Rápido e bonito no celular</h3><p>A maior parte dos clientes chega pelo celular. O site abre rápido e fica fácil de ler e de tocar.</p></div></div>
+      <div class="item"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.7 7.1L4 20l.9-4.2A8 8 0 1 1 20 12z"/></svg></span><div><h3>WhatsApp à vista</h3><p>Um botão para o cliente chamar na hora, sem procurar o número.</p></div></div>
+      <div class="item"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg></span><div><h3>Tudo num só lugar</h3><p>Serviços, preços, fotos, localização e avaliações organizados para o cliente decidir mais rápido.</p></div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Como funciona</h2>
+    <ol>
+      <li class="step"><b>Conversamos</b><span>Você me conta sobre a empresa, os serviços e o que quer mostrar.</span></li>
+      <li class="step"><b>Eu preparo uma proposta</b><span>Monto um exemplo de como o site da sua empresa ficaria.</span></li>
+      <li class="step"><b>Você aprova e o site vai ao ar</b><span>Ajusto o que for preciso e publico, sem você precisar mexer em nada técnico.</span></li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Quer conversar?</h2>
+    <p class="note" style="margin-top:8px">Escolha uma opção. A conversa abre no seu WhatsApp, direto comigo.</p>
+    <div class="ask" id="ask"></div>
+  </section>
+
+  <footer>Felipe Bijani · Sites para pequenas empresas</footer>
+</main>
+
+<div class="bar"><a class="cta off" id="cta" target="_blank" rel="noopener">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.7 7.1L4 20l.9-4.2A8 8 0 1 1 20 12z"/></svg>
+  <span id="ctaTxt">Conversar com o Felipe no WhatsApp</span></a></div>
+
+<script>
+"use strict";
+/* O link traz o nome da loja e o WhatsApp do Felipe: #l-nome-da-loja-w5519999999999 */
+const SMALL = new Set(["de","da","do","das","dos","e","em","a","o"]);
+function parse(){
+  const m = /^#?l-([a-z0-9-]*?)(?:-?w(\d{12,13}))?$/.exec(location.hash.toLowerCase());
+  if(!m) return {name:"", num:""};
+  const name = m[1].split("-").filter(Boolean).map((w,i)=>(i&&SMALL.has(w))?w:w[0].toUpperCase()+w.slice(1)).join(" ");
+  return {name, num:(m[2]&&m[2].startsWith("55"))?m[2]:""};
+}
+function render(){
+  const {name,num} = parse();
+  document.getElementById("hello").textContent = name ? "Olá, equipe da "+name+". Preparei esta página para vocês." : "Olá! Preparei esta página para você.";
+  const who = name ? "da "+name : "da minha empresa";
+  const opts = [
+    ["Quero ver um exemplo de site", "Olá, Felipe! Vi a página que você preparou para a "+(name||"minha empresa")+". Quero ver um exemplo de site."],
+    ["Quero saber o valor", "Olá, Felipe! Vi a página que você preparou para a "+(name||"minha empresa")+". Quero saber o valor de um site."],
+    ["Tenho uma dúvida", "Olá, Felipe! Vi a página que você preparou para a "+(name||"minha empresa")+". Tenho uma dúvida."]
+  ];
+  const link = t => num ? "https://wa.me/"+num+"?text="+encodeURIComponent(t) : "";
+  const ask = document.getElementById("ask"); ask.textContent = "";
+  opts.forEach(([label,msg])=>{
+    const a = document.createElement("a"); a.className = "q"+(num?"":" off"); a.textContent = label;
+    if(num){ a.href = link(msg); a.target = "_blank"; a.rel = "noopener"; }
+    a.insertAdjacentHTML("beforeend",'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>');
+    ask.appendChild(a);
+  });
+  const cta = document.getElementById("cta");
+  if(num){ cta.href = link("Olá, Felipe! Vi a página que você preparou para a "+(name||"minha empresa")+". Quero conversar."); cta.classList.remove("off"); }
+  else { cta.classList.add("off"); cta.removeAttribute("href"); document.getElementById("ctaTxt").textContent = "Peça o WhatsApp do Felipe"; }
+}
+window.addEventListener("hashchange", render); render();
+</script>
+</body>
+</html>
