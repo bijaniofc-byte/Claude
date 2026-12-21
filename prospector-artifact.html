@@ -65,6 +65,7 @@ input[type=text]::placeholder{color:#5f7469}
 .card{width:100%;text-align:left;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:14px 15px;display:flex;flex-direction:column;gap:6px}
 .contacts{display:flex;flex-direction:column;gap:4px;font-size:14px}
 .ct b{color:var(--mut);font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;margin-right:4px}
+.cp{background:var(--ink-3);border:1px solid var(--line);border-radius:8px;color:var(--mint);font-weight:700;font-size:13px;padding:4px 10px;margin-left:6px}
 .ct a{color:var(--mint);font-weight:700;margin-left:6px;padding:4px 0}
 .card:active{background:var(--ink-3)}
 .card h3{font:600 17px/1.25 var(--body)}
@@ -163,7 +164,7 @@ const mapsUrl = b => "https://www.google.com/maps/search/?api=1&query="+encodeUR
 const googleUrl = (b,extra="") => "https://www.google.com/search?q="+encodeURIComponent(b.nome+" "+ui.city+" "+extra);
 
 function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2000); }
-async function copy(t){ try{ await navigator.clipboard.writeText(t); toast("Mensagem copiada"); }catch(e){ toast("Selecione o texto e copie"); } }
+async function copy(t,m){ try{ await navigator.clipboard.writeText(t); toast(m||"Mensagem copiada"); }catch(e){ toast("Selecione o texto e copie"); } }
 function persist(){ store.set("pf_saved",saved); store.set("pf_ui",ui); $("#savedN").textContent = Object.keys(saved).length ? "("+Object.keys(saved).length+")" : ""; }
 
 /* ---------- Claude (pesquisa + texto) ---------- */
@@ -249,7 +250,7 @@ Regras da mensagem: português do Brasil, tom simpático e direto, de 6 a 9 linh
 /* ---------- telas ---------- */
 function contactsHtml(b){
   const w = waOf(b), tel = b.telefone, parts = [];
-  if(tel) parts.push(`<span class="ct"><b>Telefone</b> ${esc(tel)}${telUrl(b)?` <a href="${esc(telUrl(b))}">Ligar</a>`:""}</span>`);
+  if(tel) parts.push(`<span class="ct"><b>Telefone</b> ${esc(tel)}${digits(tel)?` <button class="cp" data-copy="${esc(fmtBR(full55(digits(tel))))}">Copiar</button>`:""}</span>`);
   if(w) parts.push(`<span class="ct"><b>WhatsApp</b> ${esc(fmtBR(w.n))}${w.sure?"":" (provável)"} <a href="${esc(waUrl(b))}" target="_blank" rel="noopener">Chamar</a></span>`);
   if(!parts.length) parts.push(`<span class="ct">Sem telefone público <a href="${esc(googleUrl(b,"telefone whatsapp"))}" target="_blank" rel="noopener">Procurar</a></span>`);
   return `<div class="contacts">${parts.join("")}</div>`;
@@ -354,7 +355,7 @@ function openSheet(k){
       <dt>Nota</dt><dd>${b.nota?esc(b.nota)+(b.avaliacoes?" ("+esc(b.avaliacoes)+" avaliações)":""):"—"}</dd>
       ${(r?.instagram||b.instagram)?`<dt>Instagram</dt><dd>${esc(r?.instagram||b.instagram)}</dd>`:""}
     </dl>
-    <div class="row">${telUrl(b)?`<a class="btn main sm" href="${esc(telUrl(b))}">Ligar</a>`:""}${waOf(b)?`<a class="btn main sm" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}</div>
+    <div class="row">${digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${waOf(b)?`<a class="btn main sm" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}</div>
     <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a></div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
@@ -390,6 +391,7 @@ function openCard(k){ if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b
 function closeSheet(){ $("#scrim").classList.add("hidden"); }
 
 /* ---------- eventos ---------- */
+$("#sheet").addEventListener("click", e=>{ const cp=e.target.closest("[data-copy]"); if(cp) copy(cp.dataset.copy,"Número copiado. Cole no discador."); });
 $("#scrim").addEventListener("click", e=>{ if(e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
 $("#screen").addEventListener("click", e=>{ if(e.target.closest("#mMap")){ mapMode=true; draw(); } else if(e.target.closest("#mList")){ mapMode=false; draw(); } });
@@ -399,6 +401,7 @@ $("#screen").addEventListener("click", e=>{
   const c = e.target.closest("[data-cat]"); if(c){ ui.city=($("#city")?.value||ui.city); ui.cat=c.dataset.cat; persist(); draw(); return; }
   if(e.target.closest("#go")){ search(); return; }
   if(e.target.closest("#more")){ round(); return; }
+  const cp = e.target.closest("[data-copy]"); if(cp){ copy(cp.dataset.copy,"Número copiado. Cole no discador."); return; }
   if(e.target.closest("a")) return;
   const card = e.target.closest(".card");
   if(card) openCard(card.dataset.k);
