@@ -84,10 +84,11 @@ const hasSite = b => !!cleanSite(b.site);
 const siteState = b => hasSite(b) ? "tem" : b.semSiteEm ? "sem" : "ver";
 const SITE_ORDER = {sem:0, ver:1, tem:2};
 const siteTag = b => ({tem:'<span class="tag">Tem site</span>', sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
-// O app só mostra quem não tem site (conferido) e tem WhatsApp (visto em uma fonte). As outras ficam guardadas, para a busca não trazer de novo.
-const alvo = b => siteState(b)==="sem" && !!waOf(b);
-// ainda pode virar alvo: falta conferir o site ou procurar o WhatsApp
-const pendente = b => !alvo(b) && !hasSite(b) && !(b.semWaEm && !waOf(b));
+// O app só mostra quem não tem site (conferido) e tem Instagram; o WhatsApp é um extra. As outras ficam guardadas, para a busca não trazer de novo.
+const igOf = b => cleanNet(NETS[0], b.instagram);
+const alvo = b => siteState(b)==="sem" && !!igOf(b);
+// ainda pode virar alvo: falta conferir o site ou procurar o Instagram
+const pendente = b => !alvo(b) && !hasSite(b) && !(b.semIgEm && !igOf(b));
 const shown = () => results.filter(alvo);
 // no mapa: as da busca atual e todas as prontas já salvas nesta cidade
 function noMapa(){
@@ -100,6 +101,10 @@ function setWhats(b, numero, fonte){
   const c = cleanContact({whatsapp:numero, fonteContato:fonte}), v = saved[keyOf(b)];
   new Set([b, v?.biz]).forEach(x=>{ if(!x) return;
     if(c.whatsapp){ x.whatsapp = c.whatsapp; x.fonteContato = c.fonteContato; delete x.semWaEm; } else x.semWaEm = new Date().toLocaleDateString("pt-BR"); });
+}
+function setInsta(b, link){
+  const u = cleanNet(NETS[0], link), v = saved[keyOf(b)];
+  new Set([b, v?.biz]).forEach(x=>{ if(!x) return; if(u){ x.instagram = u; delete x.semIgEm; } else x.semIgEm = new Date().toLocaleDateString("pt-BR"); });
 }
 // Grava o resultado em todas as cópias da empresa (resultados e salvas)
 function setSite(b, site, verified){
@@ -177,7 +182,7 @@ async function round(j, run){
     if(!webOK) throw new Error("A pesquisa na web não está disponível agora. Tente mais tarde.");
     const base = Object.values(saved).filter(v=>v.biz.cidade===j.cidade || !v.biz.cidade), have = new Set(base.map(v=>norm(v.biz.nome)));
     const found = [...results, ...base.filter(v=>v.grupo && v.grupo.startsWith(j.cat)).map(v=>v.biz)].map(b=>b.nome).filter((x,i,a)=>a.indexOf(x)===i).slice(0,120).join("; ");
-    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${j.cat}" em ${j.place}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, ${ui.bairro?"todos nesse bairro ou bem perto":"cobrindo bairros diferentes da cidade"}. Dê preferência a pequenos negócios locais que atendam pelo WhatsApp e pareçam não ter site próprio (só Instagram, Facebook ou Google Maps), porque são esses que interessam. Procure o WhatsApp de cada um com atenção: link wa.me ou botão no Instagram, no Facebook e no Google Maps. Inclua também negócios que oferecem esse serviço ou modalidade, mesmo que o nome da empresa não cite o ramo.${found?`\nJá listados, NÃO repita: ${found}.`:""}
+    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${j.cat}" em ${j.place}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, ${ui.bairro?"todos nesse bairro ou bem perto":"cobrindo bairros diferentes da cidade"}. Dê preferência a pequenos negócios locais que tenham perfil no Instagram e pareçam não ter site próprio, porque são esses que interessam. Procure o Instagram de cada um com atenção. O WhatsApp ajuda, mas não é obrigatório: se aparecer, informe. Inclua também negócios que oferecem esse serviço ou modalidade, mesmo que o nome da empresa não cite o ramo.${found?`\nJá listados, NÃO repita: ${found}.`:""}
 Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"rua, número, bairro e cidade","bairro":"","telefone":"telefone com DDD exatamente como aparece na fonte, ou vazio","whatsapp":"número de WhatsApp com DDD SOMENTE se a fonte o apresentar como WhatsApp (botão, link wa.me ou texto 'WhatsApp'), senão vazio","fonteContato":"https:// da página onde você viu esse telefone ou WhatsApp, ou vazio","nota":número ou null,"avaliacoes":número ou null,"site":"site oficial começando com https:// ou vazio","instagram":"link do perfil ou vazio","facebook":"link da página ou vazio","tiktok":"link ou vazio","youtube":"link ou vazio","linkedin":"link ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null,"situacao":"funcionando","evidencia":"o que mostra que está aberto, como avaliações recentes, horário de funcionamento publicado ou perfil ativo","fonte":"https:// de onde veio a confirmação"}.
 Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da busca e que estão funcionando agora. Exclua as fechadas definitivamente, as temporariamente fechadas, as que mudaram de endereço sem confirmação e qualquer uma em que você tenha dúvida. Procure o telefone e o WhatsApp de cada empresa (Google Maps, site oficial, Instagram, Facebook). Só informe um número se você o viu escrito em uma fonte atual e ativa da empresa, e só marque como WhatsApp se a fonte disser que é WhatsApp. Não deduza WhatsApp só porque o número é celular. Para as redes sociais, informe o link do perfil oficial da própria empresa, visto no site dela, no Google Maps ou nos resultados da busca, e nunca de homônimos de outra cidade. Se não tiver certeza de que o perfil é desta empresa, deixe vazio. Se duas fontes mostram números diferentes ou o número parece antigo, deixe vazio. Nunca invente empresa, telefone, WhatsApp, nota ou site: se não achou o dado, deixe vazio ou null. Para lat e lon, use a posição que aparecer nas fontes (link do Google Maps, por exemplo); se nenhuma mostrar, deixe null. Se não houver mais empresas confirmadas, responda [].`;
     const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
@@ -206,18 +211,20 @@ async function checkSites(list){
     if(!webOK) throw new Error("A pesquisa na web não está disponível agora, então não dá para confirmar quem tem site.");
     for(let i=0; i<list.length; i+=4){
       const lot = list.slice(i,i+4);
-      const prompt = `Descubra duas coisas sobre cada empresa abaixo: se tem SITE PRÓPRIO e qual é o WHATSAPP dela. Um erro comum é dizer que não tem site quando tem, então procure com insistência.
-${lot.map((b,n)=>`${n+1}. ${b.nome} | ${b.endereco||"endereço não informado"} | ${placeOf(b)}${b.telefone?" | tel. "+b.telefone:""}${waOf(b)?" | WhatsApp já confirmado":" | falta o WhatsApp"}${socialsOf(b).length?" | "+socialsOf(b).map(x=>x.u).join(" "):""}`).join("\n")}
+      const prompt = `Descubra três coisas sobre cada empresa abaixo: se tem SITE PRÓPRIO, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP. Um erro comum é dizer que não tem site quando tem, então procure com insistência.
+${lot.map((b,n)=>`${n+1}. ${b.nome} | ${b.endereco||"endereço não informado"} | ${placeOf(b)}${b.telefone?" | tel. "+b.telefone:""}${igOf(b)?" | Instagram já confirmado":" | falta o Instagram"}${waOf(b)?" | WhatsApp já confirmado":" | falta o WhatsApp"}${socialsOf(b).length?" | "+socialsOf(b).map(x=>x.u).join(" "):""}`).join("\n")}
 Para CADA empresa faça pelo menos 3 buscas na web diferentes: (a) nome e cidade; (b) nome e "site oficial" ou o nome junto com ".com.br"; (c) nome com telefone, bairro ou perfil do Instagram ou Facebook, vendo se o perfil ou o Google Maps aponta para um site. Tente também o nome sem acento, abreviado e sem palavras como "academia" ou "restaurante".
 Site próprio é um endereço da empresa, inclusive feito em Wix, WordPress, Google Sites ou parecido, ou a página da unidade no site da rede. NÃO conta: rede social, Linktree, Google Maps, iFood, guias e listas de empresas. Confirme pela cidade, endereço ou telefone que o site é desta empresa e não de uma com nome parecido.
+Instagram: para as que estão com "falta o Instagram", procure o perfil oficial desta empresa e confirme pela cidade, endereço ou telefone. Se o perfil puder ser de outra com nome parecido, deixe vazio.
 WhatsApp: para as que estão com "falta o WhatsApp", procure um link wa.me, um botão ou um texto que diga WhatsApp no Instagram, Facebook, Google Maps ou guias. Só informe se a página disser que aquele número é WhatsApp desta empresa. Ser celular não basta.
-Responda SOMENTE com um array JSON com um item por empresa: [{"n":1,"whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["as buscas que você fez para esta empresa"]}].
+Responda SOMENTE com um array JSON com um item por empresa: [{"n":1,"instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["as buscas que você fez para esta empresa"]}].
 Use "nao_tem" só se fez as 3 buscas e nenhuma mostrou site. Se achou um site mas não tem certeza de que é dela, ou se buscou pouco, use "duvida". Nunca invente endereço.`;
       const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
       if(run!==runId) return;
       (Array.isArray(out)?out:[]).forEach(o=>{
         const b = lot[Number(o?.n)-1]; if(!b) return;
         const site = cleanSite(o.site);
+        if(!igOf(b) && (o.instagram || L(o.buscas,9).length>=3)) setInsta(b, o.instagram);
         if(!waOf(b) && (o.whatsapp || L(o.buscas,9).length>=3)) setWhats(b, o.whatsapp, o.fonteWhatsapp);
         if(o.resultado==="tem" && site) setSite(b, site);
         else if(o.resultado==="nao_tem" && !site && L(o.buscas,9).length>=3) setSite(b, "", true);
@@ -230,7 +237,7 @@ Use "nao_tem" só se fez as 3 buscas e nenhuma mostrou site. Se achou um site ma
   if(fail && !(job && job.step<3)) toast(fail);
   return fail;
 }
-const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div>Conferindo site e WhatsApp: ${checking.done} de ${checking.total} conferidas.</div>` : "";
+const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div>Conferindo site e Instagram: ${checking.done} de ${checking.total} conferidas.</div>` : "";
 
 const L = (a,n) => Array.isArray(a) ? a.map(String).filter(Boolean).slice(0,n) : [];
 async function research(b, quiet){
@@ -296,9 +303,9 @@ function setStatus(k, st){
   v.status = st; if((st==="contatado"||st==="followup")) v.contEm = hoje();
   (v.hist = v.hist||[]).push({t:STATUS[st], at:hoje()}); persist();
 }
-function logWhats(k){
+function logWhats(k, onde="WhatsApp"){
   const v = saved[k]; if(!v) return;
-  (v.hist = v.hist||[]).push({t:"WhatsApp aberto", at:hoje(), w:1});
+  (v.hist = v.hist||[]).push({t:onde+" aberto", at:hoje(), w:1});
   if(v.status==="novo"){ setStatus(k,"contatado"); toast("Movida para Contato feito"); }
   else { if(v.status==="contatado") v.contEm = hoje(); persist(); }
   // espera o link abrir antes de redesenhar a tela
@@ -343,7 +350,7 @@ function painelHtml(){
     <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
-    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com WhatsApp",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
+    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com Instagram",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
     <div class="two">
       <section class="panel"><h3>Funil</h3><div class="funnel">${LANES.map(([s,,c])=>{const q=n(v=>v.status===s);return `<div class="fr"><span>${esc(STATUS[s])}</span><div class="prog"><i style="width:${q/max*100}%;background:${c}"></i></div><b>${q}</b></div>`;}).join("")}</div></section>
       <div class="col">
@@ -356,7 +363,7 @@ function painelHtml(){
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
   const list = shown(), pend = aConferir().length, pinos = noMapa(), pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, resto = results.length-list.length-comSite, cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
-  return `<div class="ph"><h2>Buscar empresas</h2><p>Mostra só quem tem WhatsApp e não tem site. Cada empresa é conferida antes de aparecer.</p></div>
+  return `<div class="ph"><h2>Buscar empresas</h2><p>Mostra só quem tem Instagram e não tem site, com ou sem WhatsApp. Cada empresa é conferida antes de aparecer.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
       <div class="field"><label>Ramo</label><button class="btn pickbtn" id="allCats"><span>${esc(ui.cat)}</span><span class="note">Trocar (${CATS.length})</span></button></div>
@@ -372,21 +379,21 @@ function buscarHtml(){
     ${j?`<section class="panel" role="status">
       <div class="sect">${run?"Buscando":j.stopped?"Busca parada":"Busca concluída"}<span>${esc(j.cat)} · ${esc(j.place)}</span></div>
       <div class="prog"><i style="width:${run?Math.min(95,Math.max(4,list.length/j.target*100)):100}%"></i></div>
-      <div class="steps">${step(0,"Procurar na web")}${step(1,"Salvar as novas")}${step(2,checking?`Conferir site e WhatsApp (${checking.done}/${checking.total})`:"Conferir site e WhatsApp")}${step(3,"Pronto")}</div>
+      <div class="steps">${step(0,"Procurar na web")}${step(1,"Salvar as novas")}${step(2,checking?`Conferir site e Instagram (${checking.done}/${checking.total})`:"Conferir site e Instagram")}${step(3,"Pronto")}</div>
       <div class="stats">${stat(list.length,"Prontas",1)}${stat(comSite,"Têm site")}${stat(resto,run?"Conferindo":"Escondidas")}</div>
       ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
-      ${!run&&results.length&&list.length<j.target&&!j.stopped&&!errMsg?`<p class="note">${list.length?"Não achei mais empresas com WhatsApp e sem site aqui.":"Nenhuma empresa com WhatsApp e sem site confirmada aqui."} Tente outro bairro ou um ramo parecido.</p>`:""}
+      ${!run&&results.length&&list.length<j.target&&!j.stopped&&!errMsg?`<p class="note">${list.length?"Não achei mais empresas com Instagram e sem site aqui.":"Nenhuma empresa com Instagram e sem site confirmada aqui."} Tente outro bairro ou um ramo parecido.</p>`:""}
       ${run?`<p class="note">Cada rodada leva perto de um minuto. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
     </section>`:""}
   </div>
   <div class="col">
     <div class="mapbox" id="mapbox"></div>
-    ${pend&&!run&&!checking?`<div class="row"><button class="btn ${pinos.length?"":"main "}sm" id="recheckMapa">Conferir ${pend} ${pend===1?"empresa salva":"empresas salvas"} aqui</button></div><p class="note">${pinos.length?"":"Ainda não há alfinete nesta cidade. "}Só viram alfinete as que têm WhatsApp e não têm site.</p>`:""}${!run?checkingHtml():""}
+    ${pend&&!run&&!checking?`<div class="row"><button class="btn ${pinos.length?"":"main "}sm" id="recheckMapa">Conferir ${pend} ${pend===1?"empresa salva":"empresas salvas"} aqui</button></div><p class="note">${pinos.length?"":"Ainda não há alfinete nesta cidade. "}Só viram alfinete as que têm Instagram e não têm site.</p>`:""}${!run?checkingHtml():""}
     ${pinos.length?`<p class="note">Toque no alfinete para ver a loja em 3D. O número no alfinete é a nota de oportunidade. ${aprox?`Alfinete vazado: sei só a região, não o ponto exato (${aprox}). `:""}${semPos?`${semPos} sem local conhecido, só na lista.`:""}</p>`:""}
     <div class="row">${ui.city.trim()?`<a class="btn sm" id="gmReg" target="_blank" rel="noopener" href="${esc("https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(ui.cat+" em "+reg))}">Abrir a região no Google Maps</a>`:""}
     ${list.length?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver ${list.length>10?"10 primeiras":"todas"} no Google Maps</a>`:""}</div>
   </div></div>
-  ${list.length?`<div class="sect">Com WhatsApp e sem site<span>${list.length}</span></div><div class="list">${list.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`:""}`;
+  ${list.length?`<div class="sect">Com Instagram e sem site<span>${list.length}</span></div><div class="list">${list.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`:""}`;
 }
 
 function filtered(){
@@ -401,13 +408,13 @@ function empresasHtml(){
   const pend = t.filter(([,v])=>pendente(v.biz)).length, fora = t.length-a.length;
   if(ui.grupo && !groups[ui.grupo] && a.length){ ui.grupo = ""; return empresasHtml(); }
   if(!t.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
-  return `<div class="ph"><h2>Empresas</h2><p>${a.length} com WhatsApp e sem site, da maior para a menor oportunidade.${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
+  return `<div class="ph"><h2>Empresas</h2><p>${a.length} com Instagram e sem site, da maior para a menor oportunidade.${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
       <div class="f3"><select id="fSt" aria-label="Etapa">${opt("","Etapa",ui.fSt)+Object.entries(STATUS).map(([s,l])=>opt(s,l,ui.fSt)).join("")}</select></div></div>
     ${checkingHtml()}${bulk?`<div class="busy" role="status"><div class="spin"></div><span>Pesquisando ${bulk.done+1} de ${bulk.total}</span><button class="btn sm" id="bulkStop" style="margin-left:auto">Parar</button></div>`:""}
     <div class="row"><button class="btn sm" id="selAll">${f.length&&f.every(([k])=>sel.has(k))?"Limpar seleção":"Selecionar "+f.length}</button><button class="btn sm" id="csv">Exportar planilha</button>${pend&&!checking&&!(job&&job.step<3)?`<button class="btn sm" id="recheck">Conferir ${pend} sem certeza</button>`:""}</div>
-    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":"Nenhuma empresa com WhatsApp e sem site confirmada ainda."}</div>`}
+    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":"Nenhuma empresa com Instagram e sem site confirmada ainda."}</div>`}
     ${sel.size?`<div class="actbar"><b>${sel.size} ${sel.size===1?"selecionada":"selecionadas"}</b><button class="btn main sm" id="toCamp">Pôr em campanha</button><button class="btn sm" id="bulk" ${bulk?"disabled":""}>Pesquisar e escrever</button></div>`:""}`;
 }
 
@@ -420,10 +427,10 @@ function campanhasHtml(){
   const m = all().filter(([,v])=>v.camp===c.id), h = whatsToday();
   return `<div class="ph"><h2>${esc(c.nome)}</h2><p>${m.length} ${m.length===1?"empresa":"empresas"}. Arraste os cartões ou troque a etapa em cada um.</p></div>
     <div class="row"><button class="btn sm" data-camp="">Todas as campanhas</button><button class="btn sm" id="campDel">Excluir campanha</button></div>
-    <p class="note">${h} ${h===1?"conversa aberta":"conversas abertas"} no WhatsApp hoje.${h>=20?" Pare por hoje: muitas mensagens para números novos podem bloquear o seu WhatsApp.":" Mande aos poucos, até umas 20 por dia, para não arriscar o seu número."}</p>
+    <p class="note">${h} ${h===1?"conversa aberta":"conversas abertas"} hoje.${h>=20?" Pare por hoje: muitas mensagens para números novos podem bloquear o seu WhatsApp.":" Mande aos poucos, até umas 20 por dia, para não arriscar o seu número."}</p>
     <div class="board" tabindex="0" aria-label="Etapas da campanha">${LANES.map(([s,d,col])=>{ const it=m.filter(([,v])=>v.status===s); return `<section class="lane" data-lane="${s}" style="--lc:${col}"><h3>${esc(STATUS[s])}<span>${it.length}</span></h3><small>${d}</small>
       ${it.map(([k,v])=>`<article class="kc" draggable="true" data-drag="${esc(k)}"><button class="nm" data-k="${esc(k)}">${esc(v.biz.nome)}</button><div class="meta">Oportunidade ${scoreOf(v.biz).s} · ${esc(placeOf(v.biz))}${v.contEm?" · contato em "+dia(v.contEm):""}</div>${due(v)?'<span class="tag hot">Hora de retomar</span>':""}
-        ${waOf(v.biz)?`<a class="btn sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(v.biz,v.msg))}">${v.msg?"Enviar mensagem":"Abrir WhatsApp"}</a>`:""}
+        ${waOf(v.biz)?`<a class="btn sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(v.biz,v.msg))}">${v.msg?"Enviar mensagem":"Abrir WhatsApp"}</a>`:igBtn(k,v)}
         <select data-stage="${esc(k)}" aria-label="Etapa de ${esc(v.biz.nome)}">${stageOpts(v.status)}</select></article>`).join("")}</section>`; }).join("")}</div>`;
 }
 const stageOpts = cur => Object.entries(STATUS).map(([s,l])=>`<option value="${s}" ${s===cur?"selected":""}>${esc(l)}</option>`).join("");
@@ -606,7 +613,7 @@ function openSheet(k){
       <dt>Nota</dt><dd>${b.nota?esc(b.nota)+(b.avaliacoes?" ("+esc(b.avaliacoes)+" avaliações)":""):"—"}</dd>
       <dt>Redes</dt><dd>${socialsOf(b).length?socialsHtml(b):"nenhuma encontrada"}${r?.atividadeRedes?`<div class="note" style="margin-top:6px">${esc(r.atividadeRedes)}</div>`:""}</dd>
     </dl>
-    <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}</div>
+    <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}${bl?"":igBtn(k,v,"btn main sm")}</div>
     <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}</div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
@@ -618,7 +625,7 @@ function openSheet(k){
       ${(r.elogios.length||r.reclamacoes.length)?`<div class="box"><h4>O que os clientes dizem</h4>${r.elogios.length?`<ul>${r.elogios.map(d=>`<li>${esc(d)}</li>`).join("")}</ul>`:""}${r.reclamacoes.length?`<p class="note">Queixas:</p><ul>${r.reclamacoes.map(d=>`<li>${esc(d)}</li>`).join("")}</ul>`:""}</div>`:""}
       ${r.oportunidade?`<div class="box"><h4>Como um site ajuda</h4><p>${esc(r.oportunidade)}</p></div>`:""}
       <div class="box"><h4>Mensagem pronta (você pode editar)</h4>${v.msgVelha?`<p class="err" role="alert">Achei um site desta empresa depois de escrever a mensagem. Toque em “Gerar outra” antes de enviar.</p>`:""}<textarea id="msg">${esc(v.msg)}</textarea>
-        <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa&&!bl?`<a class="btn sm" id="mWa" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:""}<button class="btn sm" id="mAgain">Gerar outra</button></div>
+        <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa&&!bl?`<a class="btn sm" id="mWa" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:bl?"":igBtn(k,v)}<button class="btn sm" id="mAgain">Gerar outra</button></div>
       </div>
       <div class="box"><h4>Link para o cliente</h4>
         <p class="note">Uma página de apresentação com o nome da empresa e botões que abrem o WhatsApp com você. Envie por mensagem ou e-mail. Se o cliente não abrir o link, converse direto pelo WhatsApp dele.</p>
@@ -663,11 +670,11 @@ function openSettings(){
   $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; persist(); closeSheet(); toast("Salvo"); };
 }
 function openHelp(){
-  const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. O app confere cada empresa e só mostra quem tem WhatsApp e não tem site. Deixe a tela aberta até terminar."],
-    ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Só aparece quem tem WhatsApp e não tem site."],
+  const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. O app confere cada empresa e só mostra quem tem Instagram e não tem site, com ou sem WhatsApp. Deixe a tela aberta até terminar."],
+    ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Só aparece quem tem Instagram e não tem site."],
     ["Peça a mensagem","Abra a empresa e toque em “Pesquisar e escrever mensagem”. O app estuda a loja, aponta um problema e escreve o texto. Leia e ajuste antes de mandar."],
     ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
-    ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Mande até umas 20 por dia."],
+    ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Se a empresa não tem WhatsApp, o botão “Mandar no Instagram” copia o texto e abre o perfil: toque em Mensagem e cole. Mande até umas 20 por dia."],
     ["Acompanhe","Mude a etapa quando a pessoa responder. Depois de 3 dias sem resposta, a empresa aparece no Painel para você retomar."]];
   openK = null; $("#sheet").dataset.k = "";
   $("#sheet").innerHTML = `<div class="grab"></div><h2>Como usar</h2><ol class="help">${p.map(([t,d])=>`<li><b>${t}</b><p>${d}</p></li>`).join("")}</ol>
@@ -701,7 +708,13 @@ function closeSheet(){ openK = null; tresD = ""; $("#sheet").dataset.k = ""; $("
 
 /* ---------- eventos ---------- */
 const copyTo = e => { const c=e.target.closest("[data-copy]"); if(c) copy(c.dataset.copy,"Número copiado. Cole no discador."); return !!c; };
-const waClick = e => { const a=e.target.closest("[data-wa]"); if(a) logWhats(a.dataset.wa); return !!a; };
+const waClick = e => {
+  const a=e.target.closest("[data-wa],[data-ig]"); if(!a) return false;
+  if(a.dataset.ig){ const m = saved[a.dataset.ig]?.msg; if(m) copy(m,"Mensagem copiada. Cole no Instagram"); logWhats(a.dataset.ig,"Instagram"); } else logWhats(a.dataset.wa);
+  return true;
+};
+// sem WhatsApp, a conversa vai pelo Instagram: copia a mensagem e abre o perfil
+const igBtn = (k,v,cls="btn sm") => !waOf(v.biz) && igOf(v.biz) ? `<a class="${cls}" data-ig="${esc(k)}" target="_blank" rel="noopener" href="${esc(igOf(v.biz))}">${v.msg?"Mandar no Instagram":"Abrir Instagram"}</a>` : "";
 $("#sheet").addEventListener("click", e=>{ const pk=e.target.closest("[data-pick]"); if(pk){ ui.cat=pk.dataset.pick; persist(); closeSheet(); draw(); return; } if(!copyTo(e)) waClick(e); });
 $("#scrim").addEventListener("click", e=>{ if(e.target.id==="scrim") closeSheet(); });
 document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
