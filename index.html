@@ -205,18 +205,16 @@ $('#cat').addEventListener('input', renderChips);
 
 /* ============ ajustes ============ */
 const DEF_TPL = {
-  nosite: `Olá, tudo bem? Aqui é o Felipe Bijani.
+  nosite: `{gancho}
 
-Encontrei a {nome} no Google Maps{aval} e percebi que vocês ainda não têm um site próprio.
+Oi, aqui é o Felipe Bijani. Eu crio sites profissionais para pequenas empresas: rápidos no celular, com botão de WhatsApp, localização, fotos e {oferta}. Assim mais gente de {cidade} encontra {voce_pl} no Google e chama direto.
 
-Eu crio sites profissionais para pequenas empresas — rápidos no celular, com botão de WhatsApp, localização, fotos e {oferta} — para que mais clientes de {cidade} encontrem {voce_pl} no Google e entrem em contato direto.
+Posso te mostrar, sem compromisso, como ficaria o site da {nome}?`,
+  site: `{gancho}
 
-Posso te mostrar um exemplo de como ficaria o site da {nome}, sem compromisso?`,
-  site: `Olá, tudo bem? Aqui é o Felipe Bijani.
+Oi, aqui é o Felipe Bijani. Eu crio e renovo sites para pequenas empresas, deixando tudo rápido no celular e com o WhatsApp à vista para o cliente chamar na hora.
 
-Vi a {nome} no Google Maps{aval} e conheci o site de vocês ({site}). Eu trabalho criando e renovando sites para pequenas empresas, e vi espaço para deixar o site mais rápido no celular, mais bonito e com mais pedidos de contato pelo WhatsApp.
-
-Posso te enviar uma ideia de melhoria, sem compromisso?`
+Posso te mandar uma ideia de melhoria para o site da {nome}, sem compromisso?`
 };
 const cfg = Object.assign({gkey:'', source:'auto', whats:'', tplNo:DEF_TPL.nosite, tplSite:DEF_TPL.site}, LS.get('fb_cfg', {}));
 const saveCfg = () => LS.set('fb_cfg', cfg);
@@ -238,7 +236,7 @@ function openCfg(){
     <textarea id="cTplNo" rows="9">${esc(cfg.tplNo)}</textarea>
     <h4>Mensagem – empresa COM site</h4>
     <textarea id="cTplSite" rows="7">${esc(cfg.tplSite)}</textarea>
-    <p class="hint">Variáveis: {nome} {cidade} {categoria} {aval} {site} {endereco} {oferta} {voce_pl}</p>
+    <p class="hint">Variáveis: {gancho} (primeira linha que chama atenção) {nome} {cidade} {categoria} {aval} {site} {endereco} {oferta} {voce_pl}</p>
     <div class="acts">
       <button class="btn pri" id="cSave">Salvar</button>
       <button class="btn" id="cReset">Restaurar mensagens padrão</button>
@@ -423,7 +421,13 @@ function buildMsg(r){
   const tpl = hasSite(r) ? cfg.tplSite : cfg.tplNo;
   const oferta = /restaurante|lanchonete|padaria/.test(cat.one) ? 'cardápio online' : /veterin|dent|advoc|salão|barbearia|academia|oficina/.test(cat.one) ? 'agendamento de serviços' : 'catálogo de produtos/serviços';
   const aval = r.rating ? ` (nota ${r.rating} com ${r.reviews||0} avaliações — parabéns!)` : '';
-  return tpl
+  const cn = ($('#cat').value.trim()||cat.one), cd = city||'sua região';
+  const gancho = hasSite(r)
+    ? `${r.name}: vi um jeito de o site de vocês trazer mais contatos pelo celular.`
+    : r.rating
+      ? `${r.name} tem nota ${r.rating} no Google, mas quem pesquisa vocês não encontra um site para ver o trabalho que vocês fazem.`
+      : `Quem procura ${cn} em ${cd} no Google hoje não encontra um site da ${r.name}.`;
+  return tpl.replaceAll('{gancho}', gancho)
     .replaceAll('{nome}', r.name).replaceAll('{cidade}', city||'sua região').replaceAll('{categoria}', ($('#cat').value.trim()||cat.one))
     .replaceAll('{aval}', aval).replaceAll('{site}', r.website||'').replaceAll('{endereco}', r.addr||'')
     .replaceAll('{oferta}', oferta).replaceAll('{voce_pl}', 'vocês');
