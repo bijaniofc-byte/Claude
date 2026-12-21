@@ -100,6 +100,14 @@ function montaLoja(T, v, frente){
     igreja(){ for(let j=0;j<3;j++) [-1.6,1.6].forEach(x=>{ box(2.1,.08,.4,"#8a5a3a",x,y+.45,z0-.5+j*.85); box(2.1,.5,.08,"#8a5a3a",x,y+.7,z0-.3+j*.85); box(.08,.45,.4,"#6d452b",x-1,y+.22,z0-.5+j*.85); box(.08,.45,.4,"#6d452b",x+1,y+.22,z0-.5+j*.85); }); box(.9,.04,3.9,"#8f2f2f",0,y+.02,z0); box(1.4,.9,.5,"#e9dfca",0,y+.45,zb); box(.12,1.3,.08,"#6d452b",0,y+2,zb-.3); box(.75,.12,.08,"#6d452b",0,y+2.2,zb-.3); }
   })[tipo]();
   alto = tipo==="igreja"?7:andar?6.2:4.4;
+  // enfeite no telhado conforme o que a loja vende
+  const oque = norm2(ramoOf(v)+" "+v.biz.nome), q = /pizz/.test(oque)?"pizza":/sorvet|gelat|picol|acai/.test(oque)?"sorvete":/lanch|burg|sandu/.test(oque)?"lanche":tipo==="fitness"?"peso":"";
+  if(q){ const e=new T.Group(); e.position.set(seed%2?-2.3:2.3,(andar?H+2.85:H+.75),zf-.55); g.add(e); alto+=.8; const roda=(r,h,c,z)=>{ const m=cyl(r,h,c,0,1.05,z,e); m.rotation.x=Math.PI/2; return m; };
+    [-.35,.35].forEach(x=>box(.08,.5,.08,"#2a2f2d",x,.15,0,e));
+    if(q==="pizza"){ roda(.95,.14,"#c98a45",0); roda(.82,.16,"#f2c25a",.02); [[0,.45],[.45,.1],[-.42,.15],[.22,-.42],[-.3,-.4]].forEach(([x,y])=>{ const m=cyl(.16,.06,"#b9352b",x,1.05+y,.12,e); m.rotation.x=Math.PI/2; }); [[.2,.2],[-.12,-.1],[-.5,-.2],[.5,-.25]].forEach(([x,y])=>box(.12,.12,.05,"#3f8a5a",x,1.05+y,.12,e)); }
+    else if(q==="lanche"){ const p="#d99a4e"; cyl(.85,.26,p,0,.5,0,e); cyl(.92,.1,"#5fa04f",0,.68,0,e); cyl(.88,.2,"#6b3a24",0,.83,0,e); box(1.35,.06,1.35,"#f2b83c",0,.96,0,e); const t=bola(.86,p,0,1.0,0,e); t.scale.y=.6; for(let i=0;i<9;i++) bola(.04,"#fbeccb",Math.cos(i*2.4)*.5,1.42-(i%3)*.05,Math.sin(i*2.4)*.45,e); }
+    else if(q==="sorvete"){ const k=add(new T.ConeGeometry(.45,1.2,14),"#d8a25e",0,.75,0,e); k.rotation.x=Math.PI; bola(.5,"#f3b8c4",-.18,1.5,0,e); bola(.46,"#7a4a86",.26,1.55,.05,e); bola(.42,"#fff1d6",.02,1.98,0,e); }
+    else { cyl(.07,1.9,"#d5dad8",0,.95,0,e).rotation.z=Math.PI/2; [-.72,.72].forEach(x=>{ cyl(.55,.18,cd,x,.95,0,e).rotation.z=Math.PI/2; cyl(.4,.16,"#1d1f22",x*1.25,.95,0,e).rotation.z=Math.PI/2; }); } }
   }
   // árvore e poste na calçada
   const ax = -4.9; cyl(.13,1.5,"#6d5138",ax,.85,2); [[0,2.1,0,.75],[.4,1.75,.2,.5],[-.4,1.85,-.1,.52]].forEach(([a,b,cc,r])=>add(new T.IcosahedronGeometry(r,1),M("#3f7d55",{flatShading:true}),ax+a,b,2+cc));
@@ -141,4 +149,29 @@ function cria3d(T){
   ["pointerup","pointercancel"].forEach(n=>el.addEventListener(n,()=>px=null));
   el.addEventListener("keydown", e=>{ const m={ArrowLeft:[.15,0],ArrowRight:[-.15,0],ArrowUp:[0,.1],ArrowDown:[0,-.1]}[e.key]; if(m){ e.preventDefault(); gira(...m); } });
   return {el, liga, k:"", troca(k, frente, ch){ if(loja){ s.remove(loja); limpa3d(loja); } loja = montaLoja(T, saved[k], frente); s.add(loja); this.k = ch||k; yaw = .5; pitch = .22; tocou = false; t0 = 0; el.setAttribute("aria-label",(frente?"Maquete 3D com a foto da frente de ":"Maquete 3D ilustrativa de ")+saved[k].biz.nome+". Use as setas para girar."); }};
+}
+
+// miniaturas nos cartões: uma imagem parada por loja, feita só quando o cartão aparece na tela
+let mini3d = null; const miniPronta = {}, miniFila = []; let miniVai = false;
+const miniVe = "IntersectionObserver" in window ? new IntersectionObserver(l=>l.forEach(e=>{ if(e.isIntersecting){ miniVe.unobserve(e.target); miniFila.push(e.target); miniRoda(); } }),{rootMargin:"200px"}) : null;
+const miniCh = k => k+"|"+chaveFoto(fachDe(k));
+const miniPoe = (el,src) => { const i = new Image(); i.alt = ""; i.src = src; el.replaceChildren(i); };
+function miniaturas(){ if(!miniVe) return; miniVe.disconnect(); miniFila.length = 0; document.querySelectorAll("#screen [data-m3]").forEach(el=>{ const p = saved[el.dataset.m3] && miniPronta[miniCh(el.dataset.m3)]; p ? miniPoe(el,p) : miniVe.observe(el); }); }
+async function miniRoda(){
+  if(miniVai) return; miniVai = true;
+  try{
+    const T = await carregaThree(); await document.fonts?.ready;
+    if(!mini3d){ const r = new T.WebGLRenderer({antialias:true,alpha:true}), s = new T.Scene(), cam = new T.PerspectiveCamera(27,1.9,.1,100); r.setPixelRatio(1); r.setSize(494,260); r.shadowMap.enabled = true; s.add(new T.HemisphereLight("#bcd9ea","#26352c",.62));
+      const sol = new T.DirectionalLight("#ffe6c4",.85); sol.position.set(-6,10,9); sol.castShadow = true; sol.shadow.mapSize.set(1024,1024); sol.shadow.bias = -.0008; sol.shadow.normalBias = .03; Object.assign(sol.shadow.camera,{left:-8,right:8,top:9,bottom:-7,far:30}); s.add(sol); mini3d = {r,s,cam}; }
+    while(miniFila.length){
+      const el = miniFila.shift(), k = el.dataset.m3; if(!el.isConnected || !saved[k]) continue;
+      const ch = miniCh(k);
+      if(!miniPronta[ch]){ const f = fachDe(k); let frente = null; if(f) try{ frente = await preparaFrente(f); }catch(e){}
+        if(!saved[k]) continue; const loja = montaLoja(T, saved[k], frente), a = loja.userData.alto, d = 20+a*.7, {r,s,cam} = mini3d; s.add(loja);
+        cam.position.set(Math.sin(.42)*Math.cos(.2)*d, a*.36+Math.sin(.2)*d, Math.cos(.42)*Math.cos(.2)*d); cam.lookAt(0,a*.36,0); r.render(s,cam);
+        const png = r.domElement.toDataURL("image/webp",.85); s.remove(loja); limpa3d(loja); if(f && !frente){ miniPoe(el,png); continue; } miniPronta[ch] = png; }
+      miniPoe(el, miniPronta[ch]); await new Promise(ok=>setTimeout(ok,16));
+    }
+  }catch(e){ console.error("mini", e); miniFila.length = 0; document.querySelectorAll("#screen [data-m3]").forEach(x=>x.remove()); }
+  miniVai = false;
 }

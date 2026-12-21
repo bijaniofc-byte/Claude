@@ -123,6 +123,19 @@ function toast(t){ const d=document.createElement("div"); d.className="toast"; d
 async function copy(t,m){ try{ await navigator.clipboard.writeText(t); toast(m||"Mensagem copiada"); }catch(e){ toast("Selecione o texto e copie"); } }
 function persist(){ saveLocal(); scheduleFlush(); }   // ver sync.js
 
+/* ---------- mensagem curta pronta ---------- */
+// o que um site mostraria, por tipo de loja
+const SITE_COM = {comida:"cardápio, preços e pedidos",beleza:"serviços, preços e agendamento",barbearia:"cortes, preços e agendamento",fitness:"planos, horários e aulas",luta:"aulas, horários e planos",estudio:"aulas, horários e planos",pet:"serviços, preços e contato",saude:"serviços, horários e agendamento",auto:"serviços, orçamento e contato",servico:"serviços, orçamento e contato",loja:"produtos, preços e contato",escritorio:"serviços e contato",escola:"cursos, horários e matrícula",evento:"fotos, pacotes e orçamento",igreja:"horários, endereço e eventos"};
+const nomeCurto = b => b.nome.split(/\s+[–—|-]\s+|\s*\(/)[0].trim();
+const msgCurta = v => `${nomeCurto(v.biz)}, não encontrei um site de vocês.\nSou o Felipe Bijani e crio sites com ${SITE_COM[tipoLoja(v)]} num lugar só.\nPosso te mostrar um exemplo?`;
+// toda loja aprovada tem mensagem; textos longos antigos que ninguém editou são trocados pela versão curta
+function garanteMsg(){
+  let n = 0;
+  Object.values(saved).forEach(v=>{ if(!v?.biz || v.loading || !alvo(v.biz) || v.status==="bloqueado") return;
+    const longa = v.msg && v.r && v.msg===v.r.mensagem && v.msg.split(/\s+/).length>50;
+    if(v.msg==null || longa){ v.msg = msgCurta(v); n++; } });
+  return n;
+}
 /* ---------- Claude (pesquisa + texto) ---------- */
 async function getSample(){
   if(sample) return sample;
@@ -330,6 +343,7 @@ function contactsHtml(b, k){
 function cardHtml(b, k, pick){
   const v = saved[k], st = v?.status;
   return `<div class="card ${siteState(b)==="sem"?"lead":""}" role="button" tabindex="0" data-k="${esc(k)}">
+    <div class="m3" data-m3="${esc(k)}" title="Ver em 3D"></div>
     ${pick?`<label class="pick"><input type="checkbox" data-sel="${esc(k)}" aria-label="Selecionar ${esc(b.nome)}" ${sel.has(k)?"checked":""}></label>`:""}
     <div class="cb">
       <div><h3>${esc(b.nome)}</h3>
@@ -438,12 +452,14 @@ const stageOpts = cur => Object.entries(STATUS).map(([s,l])=>`<option value="${s
 function draw(){
   const el = $("#screen"), f = document.activeElement, id = f && el.contains(f) ? f.id : "", s = id && f.selectionStart, sx = $(".board")?.scrollLeft, cx = $(".chips")?.scrollLeft;
   if(mapEl) mapEl.remove();
+  if(sync!=="load" && garanteMsg()) persist();
   document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-current", b.dataset.go===view?"page":"false"));
   el.innerHTML = `<div class="page">${{painel:painelHtml,buscar:buscarHtml,empresas:empresasHtml,campanhas:campanhasHtml}[view]()}</div>`;
   if(sx && $(".board")) $(".board").scrollLeft = sx;
   if(cx && $(".chips")) $(".chips").scrollLeft = cx;
   if(id && document.getElementById(id)){ const n=document.getElementById(id); n.focus({preventScroll:true}); if(n.type==="text") try{ n.setSelectionRange(s,s); }catch(e){} }
   if(view==="buscar") drawMap();
+  miniaturas();
 }
 function go(v, keep){ view = VIEWS[v]?v:"painel"; if(!keep) history.replaceState(null,"","#"+view); draw(); $("#screen").scrollTop = 0; }
 
@@ -600,6 +616,9 @@ function openSheet(k){
   const v = saved[k]; if(!v) return; openK = k; const bl = v.status==="bloqueado", sc = scoreOf(v.biz), keep = $("#sheet").dataset.k===k ? $("#sheet").scrollTop : 0;
   const b = v.biz, r = v.r;
   const wa = waUrl(b, v.msg||"");
+  const msgBox = `<div class="box"><h4>Mensagem pronta (você pode editar)</h4>${v.msgVelha?`<p class="err" role="alert">Achei um site desta empresa depois de escrever a mensagem. Toque em “Gerar outra” antes de enviar.</p>`:""}<textarea id="msg">${esc(v.msg)}</textarea>
+        <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa&&!bl?`<a class="btn sm" id="mWa" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:bl?"":igBtn(k,v)}<button class="btn sm" id="mAgain">Gerar outra</button></div>
+      </div>`;
   $("#sheet").innerHTML = `
     <div class="grab"></div>
     ${tresD===k?foto3dHtml(k):""}
@@ -617,16 +636,14 @@ function openSheet(k){
     <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}</div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
-    ${!v.loading&&!r?`<button class="btn main" id="doResearch">Pesquisar e escrever mensagem</button>`:""}
+    ${!v.loading&&!r?`<button class="btn main" id="doResearch">Pesquisar mais e personalizar a mensagem</button>${v.msg!=null&&!bl?msgBox:""}`:""}
     ${r?`
       <div class="box"><h4>Sobre a empresa</h4><p>${esc(r.resumo)}</p>${r.diferencial?`<p class="note">Diferencial: ${esc(r.diferencial)}</p>`:""}
         <dl>${r.horario?`<dt>Horário</dt><dd>${esc(r.horario)}</dd>`:""}${r.faixaPreco?`<dt>Preço</dt><dd>${esc(r.faixaPreco)}</dd>`:""}${r.servicos.length?`<dt>Serviços</dt><dd>${r.servicos.map(esc).join(", ")}</dd>`:""}${r.contatos.length?`<dt>Contatos</dt><dd>${r.contatos.map(esc).join(" · ")}</dd>`:""}</dl></div>
       ${r.problemas.length?`<div class="box opp"><h4>Problemas que achei</h4><ul>${r.problemas.map(d=>`<li>${esc(d)}</li>`).join("")}</ul></div>`:""}
       ${(r.elogios.length||r.reclamacoes.length)?`<div class="box"><h4>O que os clientes dizem</h4>${r.elogios.length?`<ul>${r.elogios.map(d=>`<li>${esc(d)}</li>`).join("")}</ul>`:""}${r.reclamacoes.length?`<p class="note">Queixas:</p><ul>${r.reclamacoes.map(d=>`<li>${esc(d)}</li>`).join("")}</ul>`:""}</div>`:""}
       ${r.oportunidade?`<div class="box"><h4>Como um site ajuda</h4><p>${esc(r.oportunidade)}</p></div>`:""}
-      <div class="box"><h4>Mensagem pronta (você pode editar)</h4>${v.msgVelha?`<p class="err" role="alert">Achei um site desta empresa depois de escrever a mensagem. Toque em “Gerar outra” antes de enviar.</p>`:""}<textarea id="msg">${esc(v.msg)}</textarea>
-        <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa&&!bl?`<a class="btn sm" id="mWa" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:bl?"":igBtn(k,v)}<button class="btn sm" id="mAgain">Gerar outra</button></div>
-      </div>
+      ${msgBox}
       <div class="box"><h4>Link para o cliente</h4>
         <p class="note">Uma página de apresentação com o nome da empresa e botões que abrem o WhatsApp com você. Envie por mensagem ou e-mail. Se o cliente não abrir o link, converse direto pelo WhatsApp dele.</p>
         <div class="lk" id="lkUrl">${esc(clientLink(b))}</div>
@@ -672,7 +689,7 @@ function openSettings(){
 function openHelp(){
   const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. O app confere cada empresa e só mostra quem tem Instagram e não tem site, com ou sem WhatsApp. Deixe a tela aberta até terminar."],
     ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Só aparece quem tem Instagram e não tem site."],
-    ["Peça a mensagem","Abra a empresa e toque em “Pesquisar e escrever mensagem”. O app estuda a loja, aponta um problema e escreve o texto. Leia e ajuste antes de mandar."],
+    ["Peça a mensagem","Abra a empresa e a mensagem curta já está lá. Para uma mais pessoal, toque em “Pesquisar mais e personalizar a mensagem”. Leia e ajuste antes de mandar."],
     ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
     ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Se a empresa não tem WhatsApp, o botão “Mandar no Instagram” copia o texto e abre o perfil: toque em Mensagem e cole. Mande até umas 20 por dia."],
     ["Acompanhe","Mude a etapa quando a pessoa responder. Depois de 3 dias sem resposta, a empresa aparece no Painel para você retomar."]];
@@ -736,7 +753,7 @@ $("#screen").addEventListener("click", e=>{
   const b = e.target.closest("button,.card"); if(!b || b.disabled) return;
   if(ACT[b.id]) return ACT[b.id]();
   const d = b.dataset;
-  if(d.go) go(d.go); else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); draw(); } else if(d.k) openCard(d.k);
+  if(d.go) go(d.go); else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); draw(); } else if(d.k){ if(e.target.closest("[data-m3]")) tresD = d.k; openCard(d.k); }
 });
 $("#screen").addEventListener("input", e=>{
   const id = e.target.id;
