@@ -152,6 +152,32 @@ select{width:100%;background:var(--ink);border:1px solid var(--line-2);border-ra
 .gear svg{width:20px;height:20px}
 .lk{word-break:break-all;font-size:13px;color:var(--mint);background:var(--ink);border:1px solid var(--line-2);border-radius:10px;padding:10px}
 .toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--forest-2);border:1px solid var(--green);padding:10px 16px;border-radius:12px;font-weight:700;font-size:14px;z-index:40;box-shadow:0 10px 30px -10px #000}
+
+/* acabamento: suavização, números tabulares, sombras em camadas, toque com feedback, área de toque mínima, entrada suave */
+html,body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+h1,h2,h3,.sect{text-wrap:balance}
+p,.note,.lead,dd,li{text-wrap:pretty}
+.stat b,.sect span,.meta,.ct,.legend,.brand small,dd{font-variant-numeric:tabular-nums}
+.panel,.card,.stat,.box,.busy{box-shadow:0 0 0 1px rgba(255,255,255,.03),0 1px 2px rgba(0,0,0,.35),0 10px 24px -14px rgba(0,0,0,.6)}
+.sheet{box-shadow:0 -1px 0 rgba(255,255,255,.05),0 -20px 50px -20px rgba(0,0,0,.7)}
+.btn,.chip,.card,.seg button,.cp,.ct a,.soc a,.gear,nav button,.mapbox .zoom button{transition-property:transform,background-color,border-color,color,box-shadow,opacity;transition-duration:.15s;transition-timing-function:ease-out}
+.btn:active,.chip:active,.seg button:active,.cp:active,.gear:active,.mapbox .zoom button:active{transform:scale(.97)}
+.card:active{transform:scale(.985)}
+.btn.main{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 18px -10px rgba(31,122,88,.8)}
+.cp,.ct a,.soc a{position:relative;display:inline-flex;align-items:center;min-height:36px}
+.cp::after,.ct a::after,.soc a::after{content:"";position:absolute;inset:-2px}
+.ct a{margin-left:0}
+.chip{min-height:40px}
+.gear{width:44px;height:44px}
+.mapbox .zoom button{width:44px;height:44px}
+nav button{min-height:56px}
+@keyframes fadeIn{from{opacity:0}}
+@keyframes sheetUp{from{opacity:0;transform:translateY(24px)}}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,8px)}}
+.scrim:not(.hidden){animation:fadeIn .2s ease-out}
+.scrim:not(.hidden) .sheet{animation:sheetUp .3s cubic-bezier(.2,.8,.2,1)}
+.toast{animation:toastIn .2s ease-out}
+@media (prefers-reduced-motion:reduce){.scrim:not(.hidden),.scrim:not(.hidden) .sheet,.toast{animation:none}.btn,.chip,.card{transition-duration:0s}}
 </style>
 </head>
 <body>
