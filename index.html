@@ -320,20 +320,27 @@ async function geocode(q){
 function useGoogle(){ return cfg.source==='google' || (cfg.source==='auto' && cfg.gkey); }
 
 async function searchGoogle(term, c, radius){
-  const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
-    method:'POST',
-    headers:{'Content-Type':'application/json','X-Goog-Api-Key':cfg.gkey,
-      'X-Goog-FieldMask':'places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.googleMapsUri,places.primaryTypeDisplayName,places.regularOpeningHours.weekdayDescriptions,places.businessStatus'},
-    body: JSON.stringify({textQuery:term, languageCode:'pt-BR', regionCode:'BR', maxResultCount:20,
-      locationBias:{circle:{center:{latitude:c.lat,longitude:c.lon},radius:Math.min(radius,50000)}}})
-  });
-  const j = await r.json();
-  if(!r.ok) throw new Error('Google: '+(j.error?.message||r.status));
-  return (j.places||[]).filter(p=>p.businessStatus!=='CLOSED_PERMANENTLY').map(p=>({
-    id:'g_'+p.id, name:p.displayName?.text||'(sem nome)', addr:p.formattedAddress||'', lat:p.location?.latitude, lon:p.location?.longitude,
-    rating:p.rating, reviews:p.userRatingCount, website:p.websiteUri||'', phone:p.nationalPhoneNumber||'',
-    maps:p.googleMapsUri, type:p.primaryTypeDisplayName?.text||'', hours:(p.regularOpeningHours?.weekdayDescriptions||[]).join(' · '), src:'Google Maps'
-  }));
+  const out = []; let token = '';
+  for(let page=0; page<3; page++){   // até 3 páginas = 60 empresas por busca
+    const body = {textQuery:term, languageCode:'pt-BR', regionCode:'BR', pageSize:20,
+      locationBias:{circle:{center:{latitude:c.lat,longitude:c.lon},radius:Math.min(radius,50000)}}};
+    if(token) body.pageToken = token;
+    const r = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','X-Goog-Api-Key':cfg.gkey,
+        'X-Goog-FieldMask':'nextPageToken,places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.googleMapsUri,places.primaryTypeDisplayName,places.regularOpeningHours.weekdayDescriptions,places.businessStatus'},
+      body: JSON.stringify(body)
+    });
+    const j = await r.json();
+    if(!r.ok) throw new Error('Google: '+(j.error?.message||r.status));
+    (j.places||[]).filter(p=>p.businessStatus==='OPERATIONAL').forEach(p=>out.push({
+      id:'g_'+p.id, name:p.displayName?.text||'(sem nome)', addr:p.formattedAddress||'', lat:p.location?.latitude, lon:p.location?.longitude,
+      rating:p.rating, reviews:p.userRatingCount, website:p.websiteUri||'', phone:p.nationalPhoneNumber||'',
+      maps:p.googleMapsUri, type:p.primaryTypeDisplayName?.text||'', hours:(p.regularOpeningHours?.weekdayDescriptions||[]).join(' · '), src:'Google Maps (em funcionamento)'
+    }));
+    token = j.nextPageToken; if(!token) break;
+  }
+  return out;
 }
 
 async function searchOSM(c, radius){
@@ -345,11 +352,11 @@ async function searchOSM(c, radius){
   } else {
     var body = filters.map(f=>{const [k,v]=f.split('='); return `nwr["${k}"="${v}"](around:${radius},${c.lat},${c.lon});`;}).join('');
   }
-  const q = `[out:json][timeout:25];(${body});out center tags 80;`;
+  const q = `[out:json][timeout:25];(${body});out center tags 500;`;
   const r = await fetch('https://overpass-api.de/api/interpreter', {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
   if(!r.ok) throw new Error('OpenStreetMap indisponível ('+r.status+'). Tente de novo.');
   const j = await r.json();
-  return j.elements.filter(e=>e.tags?.name).map(e=>{
+  return j.elements.filter(e=>e.tags?.name && !Object.keys(e.tags).some(k=>/^(disused|abandoned|was):/.test(k))).map(e=>{
     const t=e.tags, lat=e.lat??e.center?.lat, lon=e.lon??e.center?.lon;
     const addr=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
     return {id:'o_'+e.type[0]+e.id, name:t.name, addr, lat, lon, rating:null, reviews:null,

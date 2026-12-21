@@ -169,21 +169,34 @@ function explain(e){
   return (e && e.message) || "Não consegui concluir a pesquisa. Tente de novo.";
 }
 
+const norm = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
+let noMore = false;
 async function search(){
   ui.city = $("#city").value.trim();
   if(!ui.city){ errMsg="Digite a cidade ou o bairro."; return draw(); }
-  busy = true; errMsg=""; results=[]; persist(); draw();
+  results=[]; noMore=false; persist();
+  await round();
+}
+async function round(){
+  busy = true; errMsg=""; draw();
   try{
     const s = await getSample();
-    const prompt = `Use a busca na web para encontrar até 8 estabelecimentos reais do ramo "${ui.cat}" em ${ui.city}, Brasil, que estejam cadastrados no Google Maps. Prefira pequenos negócios locais, não grandes redes.
-Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"","nota":número ou null,"avaliacoes":número ou null,"site":"endereço do site oficial começando com https:// ou vazio","instagram":"usuário ou link, ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null}.
-Regras: use apenas empresas que apareceram nos resultados da busca. Nunca invente telefone, nota ou site: se não achou, deixe vazio ou null. Para lat e lon, informe só se aparecerem nas fontes ou se você souber o local com segurança.`;
+    const found = results.map(b=>b.nome).join("; ");
+    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${ui.cat}" em ${ui.city}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, cobrindo bairros diferentes da cidade. Prefira pequenos negócios locais, mas inclua qualquer um que esteja funcionando.${found?`\nJá listados, NÃO repita: ${found}.`:""}
+Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"","nota":número ou null,"avaliacoes":número ou null,"site":"site oficial começando com https:// ou vazio","instagram":"usuário ou link, ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null,"situacao":"funcionando","evidencia":"o que mostra que está aberto, como avaliações recentes, horário de funcionamento publicado ou perfil ativo","fonte":"https:// de onde veio a confirmação"}.
+Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da busca e que estão funcionando agora. Exclua as fechadas definitivamente, as temporariamente fechadas, as que mudaram de endereço sem confirmação e qualquer uma em que você tenha dúvida. Nunca invente empresa, telefone, nota ou site: se não achou o dado, deixe vazio ou null. Para lat e lon, informe só se vier das fontes. Se não houver mais empresas confirmadas, responda [].`;
     const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
     const arr = Array.isArray(out) ? out : (out && Array.isArray(out.empresas) ? out.empresas : []);
-    results = arr.filter(b=>b && b.nome).map(b=>({nome:String(b.nome), endereco:String(b.endereco||""), telefone:String(b.telefone||""), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:String(b.site||""), instagram:String(b.instagram||""), lat:(typeof b.lat==="number"&&b.lat>-35&&b.lat<6)?b.lat:null, lon:(typeof b.lon==="number"&&b.lon>-75&&b.lon<-30)?b.lon:null}));
-    mapMode = true; vb = {x:0,y:0,w:1000};
+    const have = new Set(results.map(b=>norm(b.nome)));
+    let added = 0;
+    arr.filter(b=>b && b.nome && String(b.situacao||"").toLowerCase()==="funcionando" && httpsOnly(String(b.fonte||""))).forEach(b=>{
+      const n = norm(b.nome); if(have.has(n)) return; have.add(n); added++;
+      results.push({nome:String(b.nome), endereco:String(b.endereco||""), telefone:String(b.telefone||""), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:String(b.site||""), instagram:String(b.instagram||""), lat:(typeof b.lat==="number"&&b.lat>-35&&b.lat<6)?b.lat:null, lon:(typeof b.lon==="number"&&b.lon>-75&&b.lon<-30)?b.lon:null, evidencia:String(b.evidencia||""), fonte:String(b.fonte)});
+    });
+    if(!added) noMore = true;
+    if(added){ mapMode = true; vb = {x:0,y:0,w:1000}; }
     results.sort((a,b)=>Number(hasSite(a))-Number(hasSite(b)));
-    if(!results.length) errMsg="Não encontrei empresas. Tente outra cidade ou outro ramo.";
+    if(!results.length) errMsg="Não encontrei empresas confirmadas como funcionando. Tente outra cidade ou outro ramo.";
   }catch(e){ errMsg = explain(e); }
   busy=false; draw();
 }
@@ -223,7 +236,7 @@ function cardHtml(b, k){
   return `<button class="card" data-k="${esc(k)}">
     <h3>${esc(b.nome)}</h3>
     <div class="meta">${b.nota?("Nota "+b.nota+(b.avaliacoes?" · "+b.avaliacoes+" avaliações":"")+" · "):""}${esc(b.endereco)||"Endereço não encontrado"}</div>
-    <div class="tags">${hasSite(b)?'<span class="tag">Tem site</span>':'<span class="tag hot">Sem site</span>'}${b.telefone?'<span class="tag">'+esc(b.telefone)+'</span>':''}${st&&st!=="novo"?'<span class="tag st">'+STATUS[st]+'</span>':''}</div>
+    <div class="tags"><span class="tag st">Funcionando</span>${hasSite(b)?'<span class="tag">Tem site</span>':'<span class="tag hot">Sem site</span>'}${b.telefone?'<span class="tag">'+esc(b.telefone)+'</span>':''}${st&&st!=="novo"?'<span class="tag st">'+STATUS[st]+'</span>':''}</div>
   </button>`;
 }
 function draw(){
@@ -244,7 +257,7 @@ function draw(){
     <div class="field"><label for="city">Cidade ou bairro</label><input type="text" id="city" placeholder="Ex.: Campinas, SP" value="${esc(ui.city)}" autocomplete="off"></div>
     <button class="btn main" id="go" ${busy?"disabled":""}>${busy?"Buscando…":"Buscar "+esc(ui.cat.toLowerCase())}</button>
     ${errMsg?`<div class="err" role="alert">${esc(errMsg)}</div>`:""}
-    ${busy?`<div class="busy"><div class="spin"></div>Pesquisando na web. Leva cerca de 30 segundos.</div>`:""}
+    ${busy?`<div class="busy"><div class="spin"></div>Pesquisando na web e confirmando quais estão funcionando. Leva cerca de 40 segundos.</div>`:""}
     ${results.length?`<div class="sect">Resultados<span>${results.filter(b=>!hasSite(b)).length} sem site</span></div>
       <div class="seg" role="group" aria-label="Modo"><button id="mMap" aria-pressed="${mapMode}">Mapa</button><button id="mList" aria-pressed="${!mapMode}">Lista</button></div>
       ${mapMode?`<div class="mapbox" id="mapbox"></div>
@@ -252,7 +265,8 @@ function draw(){
         <a class="btn main" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver todos no Google Maps</a>
         <p class="note">O mapa acima mostra a posição aproximada. O botão abre o Google Maps de verdade com todas as empresas como paradas de uma rota, e você navega, dá zoom e vê o Street View.</p>`
       :`<div class="list">${results.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`}
-      <p class="note">Empresas sem site aparecem primeiro. Os dados vêm de pesquisa na web, confira no Google Maps antes de contatar.</p>`:""}
+      ${noMore?`<p class="note">Não encontrei mais empresas confirmadas neste ramo e cidade.</p>`:`<button class="btn" id="more" ${busy?"disabled":""}>${busy?"Buscando mais…":"Buscar mais empresas"}</button>`}
+      <p class="note">${results.length} empresas, todas confirmadas como funcionando em uma fonte da web. Nenhuma busca garante achar todas as empresas do ramo: toque em buscar mais até aparecer o aviso de que acabaram, e confira no Google Maps antes de contatar.</p>`:""}
     ${!results.length&&!busy&&!errMsg?`<div class="empty">Escolha um ramo, digite a cidade e toque em buscar.</div>`:""}`;
   if(results.length && mapMode) drawMap();
 }
@@ -311,6 +325,7 @@ function openSheet(k){
       <dt>Endereço</dt><dd>${esc(b.endereco)||"—"}</dd>
       <dt>Telefone</dt><dd>${esc(b.telefone)||"—"}</dd>
       <dt>Site</dt><dd>${httpsOnly(r?.site||b.site)?`<a href="${esc(r?.site||b.site)}" target="_blank" rel="noopener">${esc(r?.site||b.site)}</a>`:"Sem site encontrado"}</dd>
+      <dt>Situação</dt><dd>Funcionando${b.evidencia?": "+esc(b.evidencia):""}${httpsOnly(b.fonte)?` <a href="${esc(b.fonte)}" target="_blank" rel="noopener">ver fonte</a>`:""}</dd>
       <dt>Nota</dt><dd>${b.nota?esc(b.nota)+(b.avaliacoes?" ("+esc(b.avaliacoes)+" avaliações)":""):"—"}</dd>
       ${(r?.instagram||b.instagram)?`<dt>Instagram</dt><dd>${esc(r?.instagram||b.instagram)}</dd>`:""}
     </dl>
@@ -354,6 +369,7 @@ $("#navSaved").onclick = ()=>{ view="saved"; draw(); };
 $("#screen").addEventListener("click", e=>{
   const c = e.target.closest("[data-cat]"); if(c){ ui.city=($("#city")?.value||ui.city); ui.cat=c.dataset.cat; persist(); draw(); return; }
   if(e.target.closest("#go")){ search(); return; }
+  if(e.target.closest("#more")){ round(); return; }
   const card = e.target.closest(".card");
   if(card) openCard(card.dataset.k);
 });
