@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prospector de empresas</title>
+<meta name="claude:search" content="Aplicativo de celular para encontrar pequenas empresas locais por ramo e cidade, ver nota, site e telefone, pesquisar sobre a empresa e gerar uma mensagem de apresentação pronta para WhatsApp. Tem lista de empresas salvas com status de contato. Visual escuro em verde floresta e preto suave.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: app de uma coluna, cabeçalho verde profundo, conteúdo em preto suave, navegação inferior fixa */
+:root{
+  --ink:#111513;        /* preto suave */
+  --ink-2:#181e1b;      /* superfície */
+  --ink-3:#1f2723;      /* superfície elevada */
+  --forest:#0e3b2c;     /* verde escuro */
+  --forest-2:#15513c;
+  --mint:#9fd4b8;       /* texto de destaque */
+  --txt:#e9f0eb;
+  --mut:#8aa194;
+  --line:#2a3631;
+  --brass:#d8b868;      /* oportunidade */
+  --bad:#e08a7a;
+  --display:"Fraunces",Georgia,serif;
+  --body:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--ink);color:var(--txt);font:15px/1.5 var(--body);-webkit-text-size-adjust:100%}
+body{display:flex;flex-direction:column;overflow:hidden}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.hidden{display:none!important}
+
+/* topo */
+.top{background:linear-gradient(160deg,var(--forest-2),var(--forest) 60%,#0a2a20);padding:calc(16px + env(safe-area-inset-top)) 20px 18px;border-bottom:1px solid #0a2a20}
+.top p{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint);opacity:.85}
+.top h1{font:600 28px/1.15 var(--display);margin-top:4px;text-wrap:balance}
+.top small{display:block;margin-top:6px;color:#b9d6c6;font-size:13px}
+
+/* conteúdo */
+.screen{flex:1;overflow-y:auto;padding:18px 16px 24px;display:flex;flex-direction:column;gap:16px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-size:12px;color:var(--mut);letter-spacing:.06em;text-transform:uppercase}
+input[type=text]{width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:14px 15px;font-size:16px}
+input[type=text]::placeholder{color:#5f7469}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 16px 6px;margin:0 -16px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:10px 15px;border-radius:999px;background:var(--ink-2);border:1px solid var(--line);color:var(--txt);font-weight:500;font-size:14px}
+.chip[aria-pressed=true]{background:var(--forest-2);border-color:#2f7d5b;color:#fff}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:14px;border:1px solid var(--line);background:var(--ink-3);font-weight:600;text-decoration:none;color:var(--txt)}
+.btn.main{background:linear-gradient(180deg,#1d6a4e,#15513c);border-color:#2f7d5b;color:#fff;box-shadow:0 6px 20px -8px #1d6a4e}
+.btn.sm{min-height:42px;padding:0 14px;font-size:14px;border-radius:12px}
+.btn:disabled{opacity:.55}
+.note{color:var(--mut);font-size:13px}
+.err{color:var(--bad);font-size:14px;background:#2a1a17;border:1px solid #4a2a24;border-radius:12px;padding:12px 14px}
+
+/* resultados */
+.sect{font:500 20px/1.2 var(--display);display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.sect span{font:500 13px var(--body);color:var(--mut)}
+.list{display:flex;flex-direction:column;gap:10px}
+.card{width:100%;text-align:left;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:14px 15px;display:flex;flex-direction:column;gap:6px}
+.card:active{background:var(--ink-3)}
+.card h3{font:600 17px/1.25 var(--body)}
+.meta{font-size:13px;color:var(--mut)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--ink-3);color:var(--mint)}
+.tag.hot{background:#3a3115;color:var(--brass)}
+.tag.st{background:var(--forest);color:#c4e6d3}
+.empty{border:1px dashed var(--line);border-radius:16px;padding:26px 18px;text-align:center;color:var(--mut)}
+.spin{width:18px;height:18px;border:2px solid #36584a;border-top-color:var(--mint);border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+.busy{display:flex;gap:12px;align-items:center;color:var(--mut)}
+
+/* navegação */
+nav{display:grid;grid-template-columns:1fr 1fr;background:var(--ink-2);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;border:0;padding:12px 8px 11px;color:var(--mut);font-weight:600;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button[aria-current=page]{color:var(--mint)}
+nav svg{width:22px;height:22px}
+
+/* ficha */
+.scrim{position:fixed;inset:0;background:rgba(5,9,7,.7);display:flex;align-items:flex-end;z-index:20}
+.sheet{width:100%;max-height:92%;overflow-y:auto;background:var(--ink-2);border-radius:24px 24px 0 0;border-top:1px solid #2f7d5b;padding:10px 18px calc(22px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.grab{width:42px;height:4px;border-radius:4px;background:var(--line);align-self:center}
+.sheet h2{font:600 24px/1.2 var(--display);text-wrap:balance}
+dl{display:grid;grid-template-columns:92px 1fr;gap:8px 12px;font-size:14px}
+dt{color:var(--mut)}dd{word-break:break-word}
+dd a{color:var(--mint)}
+.box{background:var(--ink-3);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.box h4{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);font-weight:600}
+.box ul{padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.box.opp{border-color:#5a4b1f}
+.box.opp h4{color:var(--brass)}
+textarea{width:100%;min-height:210px;background:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:15px;line-height:1.55;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1 1 140px}
+select{width:100%;background:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:15px;color:var(--txt)}
+.toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--forest-2);border:1px solid #2f7d5b;padding:10px 16px;border-radius:12px;font-weight:600;z-index:40}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <p>Felipe Bijani</p>
+  <h1>Encontre empresas que precisam de um site</h1>
+  <small>Escolha o ramo e a cidade. O app pesquisa e escreve a mensagem.</small>
+</header>
+
+<main class="screen" id="screen"></main>
+
+<nav aria-label="Seções">
+  <button id="navSearch" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>Buscar</button>
+  <button id="navSaved"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h12v17l-6-4-6 4z"/></svg>Salvas <span id="savedN"></span></button>
+</nav>
+
+<div class="scrim hidden" id="scrim"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script>
+"use strict";
+const CATS = ["Restaurantes","Veterinários","Pet shops","Salões de beleza","Barbearias","Academias","Dentistas","Farmácias","Oficinas mecânicas","Padarias","Advogados","Imobiliárias","Pousadas","Lojas de roupa","Floriculturas"];
+const STATUS = {novo:"Novo",contatado:"Contatado",respondeu:"Respondeu",fechado:"Fechado",descartado:"Descartado"};
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const httpsOnly = u => /^https?:\/\//i.test(u||"") ? u : "";
+
+const store = {
+  get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+let saved = store.get("pf_saved", {});
+let ui = store.get("pf_ui", {cat:CATS[0], city:""});
+let results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
+
+const keyOf = b => (b.nome+"|"+(b.endereco||"")).toLowerCase();
+const hasSite = b => !!httpsOnly(b.site) && !/facebook\.com|instagram\.com|linktr\.ee|wa\.me/i.test(b.site);
+const mapsUrl = b => "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(b.nome+" "+(b.endereco||ui.city));
+const googleUrl = (b,extra="") => "https://www.google.com/search?q="+encodeURIComponent(b.nome+" "+ui.city+" "+extra);
+
+function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2000); }
+async function copy(t){ try{ await navigator.clipboard.writeText(t); toast("Mensagem copiada"); }catch(e){ toast("Selecione o texto e copie"); } }
+function persist(){ store.set("pf_saved",saved); store.set("pf_ui",ui); $("#savedN").textContent = Object.keys(saved).length ? "("+Object.keys(saved).length+")" : ""; }
+
+/* ---------- Claude (pesquisa + texto) ---------- */
+async function getSample(){
+  if(sample) return sample;
+  const s = await (window.claude?.use ? claude.use("sample") : null);
+  if(!s) throw new Error("A pesquisa só funciona dentro do Claude. Abra este artefato pelo app ou site do Claude.");
+  try{ const l = await s.limits?.(); webOK = !l || l.webSearch !== false; }catch(e){}
+  sample = s; return s;
+}
+function explain(e){
+  if(e && e.code==="rate_limited") return "Muitas pesquisas seguidas. Espere um minuto e tente de novo.";
+  if(e && e.code==="not_granted") return "Você não liberou o uso do Claude neste artefato. Toque em buscar de novo e aceite.";
+  return (e && e.message) || "Não consegui concluir a pesquisa. Tente de novo.";
+}
+
+async function search(){
+  ui.city = $("#city").value.trim();
+  if(!ui.city){ errMsg="Digite a cidade ou o bairro."; return draw(); }
+  busy = true; errMsg=""; results=[]; persist(); draw();
+  try{
+    const s = await getSample();
+    const prompt = `Use a busca na web para encontrar até 8 estabelecimentos reais do ramo "${ui.cat}" em ${ui.city}, Brasil, que estejam cadastrados no Google Maps. Prefira pequenos negócios locais, não grandes redes.
+Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"","nota":número ou null,"avaliacoes":número ou null,"site":"endereço do site oficial começando com https:// ou vazio","instagram":"usuário ou link, ou vazio"}.
+Regras: use apenas empresas que apareceram nos resultados da busca. Nunca invente telefone, nota ou site: se não achou, deixe vazio ou null.`;
+    const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
+    const arr = Array.isArray(out) ? out : (out && Array.isArray(out.empresas) ? out.empresas : []);
+    results = arr.filter(b=>b && b.nome).map(b=>({nome:String(b.nome), endereco:String(b.endereco||""), telefone:String(b.telefone||""), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:String(b.site||""), instagram:String(b.instagram||"")}));
+    results.sort((a,b)=>Number(hasSite(a))-Number(hasSite(b)));
+    if(!results.length) errMsg="Não encontrei empresas. Tente outra cidade ou outro ramo.";
+  }catch(e){ errMsg = explain(e); }
+  busy=false; draw();
+}
+
+async function research(b){
+  const k = keyOf(b);
+  saved[k] = Object.assign({biz:b, status:"novo", note:""}, saved[k]||{});
+  saved[k].loading = true; draw(); openSheet(k);
+  try{
+    const s = await getSample();
+    const prompt = `Pesquise na web sobre este negócio local e prepare uma abordagem comercial.
+Negócio: ${b.nome}
+Endereço: ${b.endereco||"não informado"}
+Cidade: ${ui.city}
+Site informado: ${b.site||"nenhum"}
+Instagram informado: ${b.instagram||"nenhum"}
+
+Quem vai escrever: Felipe Bijani, criador de sites para pequenas empresas, que trabalha para clientes em vários lugares, para computador e celular.
+
+Responda SOMENTE com um objeto JSON: {"resumo":"2 a 3 frases sobre o que a empresa faz e como é vista","destaques":["3 fatos reais encontrados, como serviços, avaliações, redes sociais"],"temSite":true ou false,"site":"https://... ou vazio","instagram":"link ou usuário, ou vazio","oportunidade":"1 a 2 frases dizendo como um site ajudaria esta empresa, com base no que você achou","mensagem":"texto para WhatsApp","fontes":["https://..."]}
+Regras da mensagem: português do Brasil, tom simpático e direto, de 5 a 8 linhas curtas. Comece cumprimentando, diga que é Felipe Bijani e que cria sites para pequenas empresas, cite um detalhe verdadeiro e específico da empresa, diga em uma frase como um site ajudaria, e termine oferecendo mostrar um exemplo sem compromisso. Sem exageros e sem promessas de resultado. Use só fatos que você encontrou; se não achou algo, não mencione.`;
+    const o = await s.json(prompt, {webSearch:true, modelTier:"default"});
+    saved[k].r = {
+      resumo:String(o.resumo||""), destaques:Array.isArray(o.destaques)?o.destaques.map(String).slice(0,5):[], temSite:!!o.temSite,
+      site:String(o.site||""), instagram:String(o.instagram||""), oportunidade:String(o.oportunidade||""), mensagem:String(o.mensagem||""),
+      fontes:Array.isArray(o.fontes)?o.fontes.map(String).filter(httpsOnly).slice(0,5):[]
+    };
+    saved[k].msg = saved[k].r.mensagem;
+    delete saved[k].err;
+  }catch(e){ saved[k].err = explain(e); }
+  delete saved[k].loading; persist(); draw(); openSheet(k);
+}
+
+/* ---------- telas ---------- */
+function cardHtml(b, k){
+  const st = saved[k]?.status;
+  return `<button class="card" data-k="${esc(k)}">
+    <h3>${esc(b.nome)}</h3>
+    <div class="meta">${b.nota?("Nota "+b.nota+(b.avaliacoes?" · "+b.avaliacoes+" avaliações":"")+" · "):""}${esc(b.endereco)||"Endereço não encontrado"}</div>
+    <div class="tags">${hasSite(b)?'<span class="tag">Tem site</span>':'<span class="tag hot">Sem site</span>'}${b.telefone?'<span class="tag">'+esc(b.telefone)+'</span>':''}${st&&st!=="novo"?'<span class="tag st">'+STATUS[st]+'</span>':''}</div>
+  </button>`;
+}
+function draw(){
+  const el = $("#screen");
+  $("#navSearch").setAttribute("aria-current", view==="search"?"page":"false");
+  $("#navSaved").setAttribute("aria-current", view==="saved"?"page":"false");
+  if(view==="saved"){
+    const items = Object.entries(saved);
+    el.innerHTML = `<div class="sect">Empresas salvas<span>${items.length}</span></div>` + (items.length
+      ? `<div class="list">${items.map(([k,v])=>cardHtml(v.biz,k)).join("")}</div>`
+      : `<div class="empty">Nenhuma empresa salva ainda. Ao pesquisar uma empresa, ela fica guardada aqui com o status do contato.</div>`);
+    return;
+  }
+  el.innerHTML = `
+    <div class="field"><label>Ramo</label>
+      <div class="chips" role="group" aria-label="Ramo">${CATS.map(c=>`<button class="chip" aria-pressed="${c===ui.cat}" data-cat="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    </div>
+    <div class="field"><label for="city">Cidade ou bairro</label><input type="text" id="city" placeholder="Ex.: Campinas, SP" value="${esc(ui.city)}" autocomplete="off"></div>
+    <button class="btn main" id="go" ${busy?"disabled":""}>${busy?"Buscando…":"Buscar "+esc(ui.cat.toLowerCase())}</button>
+    ${errMsg?`<div class="err" role="alert">${esc(errMsg)}</div>`:""}
+    ${busy?`<div class="busy"><div class="spin"></div>Pesquisando na web. Leva cerca de 30 segundos.</div>`:""}
+    ${results.length?`<div class="sect">Resultados<span>${results.filter(b=>!hasSite(b)).length} sem site</span></div><div class="list">${results.map(b=>cardHtml(b,keyOf(b))).join("")}</div>
+      <p class="note">Empresas sem site aparecem primeiro. Os dados vêm de pesquisa na web, confira no Google Maps antes de contatar.</p>`:""}
+    ${!results.length&&!busy&&!errMsg?`<div class="empty">Escolha um ramo, digite a cidade e toque em buscar.</div>`:""}`;
+}
+
+function openSheet(k){
+  const v = saved[k]; if(!v) return;
+  const b = v.biz, r = v.r;
+  const wa = (()=>{ let d=(b.telefone||"").replace(/\D/g,"").replace(/^0+/,""); if(!d) return ""; if(!d.startsWith("55")) d="55"+d; return "https://wa.me/"+d+"?text="+encodeURIComponent(v.msg||""); })();
+  $("#sheet").innerHTML = `
+    <div class="grab"></div>
+    <h2>${esc(b.nome)}</h2>
+    <dl>
+      <dt>Endereço</dt><dd>${esc(b.endereco)||"—"}</dd>
+      <dt>Telefone</dt><dd>${esc(b.telefone)||"—"}</dd>
+      <dt>Site</dt><dd>${httpsOnly(r?.site||b.site)?`<a href="${esc(r?.site||b.site)}" target="_blank" rel="noopener">${esc(r?.site||b.site)}</a>`:"Sem site encontrado"}</dd>
+      <dt>Nota</dt><dd>${b.nota?esc(b.nota)+(b.avaliacoes?" ("+esc(b.avaliacoes)+" avaliações)":""):"—"}</dd>
+      ${(r?.instagram||b.instagram)?`<dt>Instagram</dt><dd>${esc(r?.instagram||b.instagram)}</dd>`:""}
+    </dl>
+    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a></div>
+    ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
+    ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
+    ${!v.loading&&!r?`<button class="btn main" id="doResearch">Pesquisar e escrever mensagem</button>`:""}
+    ${r?`
+      <div class="box"><h4>O que achei</h4><p>${esc(r.resumo)}</p>${r.destaques.length?`<ul>${r.destaques.map(d=>`<li>${esc(d)}</li>`).join("")}</ul>`:""}</div>
+      ${r.oportunidade?`<div class="box opp"><h4>Oportunidade</h4><p>${esc(r.oportunidade)}</p></div>`:""}
+      <div class="box"><h4>Mensagem pronta (você pode editar)</h4><textarea id="msg">${esc(v.msg)}</textarea>
+        <div class="row"><button class="btn main sm" id="mCopy">Copiar mensagem</button>${wa?`<a class="btn sm" id="mWa" target="_blank" rel="noopener" href="${esc(wa)}">Abrir no WhatsApp</a>`:""}<button class="btn sm" id="mAgain">Gerar outra</button></div>
+      </div>
+      ${r.fontes.length?`<p class="note">Fontes: ${r.fontes.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:var(--mint)">${esc(new URL(u).hostname)}</a>`).join(" · ")}</p>`:""}
+    `:""}
+    <div class="box"><h4>Acompanhamento</h4>
+      <select id="stat" aria-label="Status">${Object.entries(STATUS).map(([s,l])=>`<option value="${s}" ${s===v.status?"selected":""}>${l}</option>`).join("")}</select>
+      <textarea id="note" style="min-height:80px" placeholder="Anotações (ex.: falei com o dono, retornar quarta)">${esc(v.note)}</textarea>
+    </div>
+    <div class="row"><button class="btn sm" id="close">Fechar</button><button class="btn sm" id="del">Remover das salvas</button></div>`;
+  $("#scrim").classList.remove("hidden");
+  const q = id => $("#sheet").querySelector(id);
+  q("#close").onclick = closeSheet;
+  q("#del").onclick = ()=>{ delete saved[k]; persist(); closeSheet(); draw(); };
+  q("#stat").onchange = e=>{ v.status=e.target.value; persist(); draw(); };
+  q("#note").onchange = e=>{ v.note=e.target.value; persist(); };
+  q("#doResearch")?.addEventListener("click", ()=>research(b));
+  q("#mAgain")?.addEventListener("click", ()=>{ v.r=null; research(b); });
+  q("#mCopy")?.addEventListener("click", ()=>copy(q("#msg").value));
+  q("#msg")?.addEventListener("input", e=>{ v.msg=e.target.value; persist(); const a=q("#mWa"); if(a){ let d=(b.telefone||"").replace(/\D/g,"").replace(/^0+/,""); if(!d.startsWith("55")) d="55"+d; a.href="https://wa.me/"+d+"?text="+encodeURIComponent(v.msg); } });
+}
+function closeSheet(){ $("#scrim").classList.add("hidden"); }
+
+/* ---------- eventos ---------- */
+$("#scrim").addEventListener("click", e=>{ if(e.target.id==="scrim") closeSheet(); });
+document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeSheet(); });
+$("#navSearch").onclick = ()=>{ view="search"; draw(); };
+$("#navSaved").onclick = ()=>{ view="saved"; draw(); };
+$("#screen").addEventListener("click", e=>{
+  const c = e.target.closest("[data-cat]"); if(c){ ui.city=($("#city")?.value||ui.city); ui.cat=c.dataset.cat; persist(); draw(); return; }
+  if(e.target.closest("#go")){ search(); return; }
+  const card = e.target.closest(".card");
+  if(card){ const k=card.dataset.k; if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b){ saved[k]={biz:b,status:"novo",note:""}; persist(); } } openSheet(k); }
+});
+$("#screen").addEventListener("keydown", e=>{ if(e.key==="Enter" && e.target.id==="city") search(); });
+
+draw(); persist();
+</script>
+</body>
+</html>
