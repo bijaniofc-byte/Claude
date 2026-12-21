@@ -233,6 +233,9 @@ input.plain[type=text]{padding-left:14px}
 .kpis .stat:last-child{grid-column:1/-1}
 .brand>*:first-child{flex:none}
 .card .pick{align-self:flex-start}
+.box3d{height:300px;flex:none;border-radius:16px;overflow:hidden;background:radial-gradient(circle at 50% 35%,#24463a,#0e1613 75%);display:grid;place-items:center}
+.box3d canvas{display:block;touch-action:pan-y;cursor:grab;outline-offset:-3px}
+.sheet .note a{color:var(--mint)}
 .help{display:grid;gap:14px;padding-left:22px}
 .help p{color:var(--mut);font-size:14px;margin-top:2px}
 @media (max-width:899px){.mapfirst>.col:last-child{order:-1}.mapfirst .mapbox{height:min(44vh,340px)}}

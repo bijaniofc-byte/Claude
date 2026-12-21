@@ -499,7 +499,7 @@ function drawMap(){
   } else { const dl = $("#bairros"); if(dl && !dl.children.length) dl.innerHTML = lista.map(f=>f.properties.n).sort((a,b)=>a.localeCompare(b,"pt-BR")).map(n=>`<option value="${esc(n)}">`).join(""); }
   pinLayer.clearLayers();
   const pts = shown().map(b=>({b,p:posOf(b)})).filter(x=>x.p);
-  pts.forEach(({b,p})=>L_.marker([p.lat,p.lon],{title:b.nome+(p.aprox?" (posição aproximada, "+p.aprox+")":""),alt:b.nome,zIndexOffset:scoreOf(b).s,icon:L_.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,41],html:`<span class="pin ${p.aprox?"aprox":""}"><b>${scoreOf(b).s}</b></span>`})}).on("click",()=>openCard(keyOf(b))).addTo(pinLayer));
+  pts.forEach(({b,p})=>L_.marker([p.lat,p.lon],{title:b.nome+(p.aprox?" (posição aproximada, "+p.aprox+")":""),alt:b.nome,zIndexOffset:scoreOf(b).s,icon:L_.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,41],html:`<span class="pin ${p.aprox?"aprox":""}"><b>${scoreOf(b).s}</b></span>`})}).on("click",()=>{ tresD = keyOf(b); openCard(tresD); }).addTo(pinLayer));
   // antes dos resultados, um alfinete marca o lugar escolhido
   const area = alvoB || c;
   if(!pts.length && area){ const p = pontoEm(area,""); L_.marker([p.lat,p.lon],{interactive:false,keyboard:false,icon:L_.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,41],html:'<span class="pin lugar"><b></b></span>'})}).addTo(pinLayer); }
@@ -572,6 +572,7 @@ function openSheet(k){
   const wa = waUrl(b, v.msg||"");
   $("#sheet").innerHTML = `
     <div class="grab"></div>
+    ${tresD===k?`<div class="box3d" id="box3d"><p class="note">Montando a maquete…</p></div><p class="note">Maquete ilustrativa, montada pelo ramo. Não é a fachada real. Arraste para girar. <a href="${esc(mapsUrl(b))}" target="_blank" rel="noopener">Ver fotos reais no Google Maps</a></p>`:""}
     <div class="brand">${scoreHtml(b)}<h2>${esc(b.nome)}</h2></div><p class="why">Oportunidade ${sc.s} de 100: ${esc(sc.why)}.</p>
     <dl>
       <dt>Endereço</dt><dd>${esc(b.endereco)||"—"}</dd>
@@ -583,7 +584,7 @@ function openSheet(k){
       <dt>Redes</dt><dd>${socialsOf(b).length?socialsHtml(b):"nenhuma encontrada"}${r?.atividadeRedes?`<div class="note" style="margin-top:6px">${esc(r.atividadeRedes)}</div>`:""}</dd>
     </dl>
     <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}</div>
-    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a></div>
+    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}</div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
     ${!v.loading&&!r?`<button class="btn main" id="doResearch">Pesquisar e escrever mensagem</button>`:""}
@@ -612,6 +613,7 @@ function openSheet(k){
     </div>
     <div class="row"><button class="btn sm" id="close">Fechar</button><button class="btn sm" id="del">Excluir da base</button></div>`;
   $("#scrim").classList.remove("hidden"); $("#sheet").dataset.k = k; $("#sheet").scrollTop = keep;
+  if(tresD===k) mostra3d(k); else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
   const q = id => $("#sheet").querySelector(id);
   q("#close").onclick = closeSheet;
   q("#del").onclick = e=>{ if(e.target.dataset.ok){ delete saved[k]; sel.delete(k); results = results.filter(x=>keyOf(x)!==k); persist(); closeSheet(); draw(); } else { e.target.dataset.ok = 1; e.target.textContent = "Toque de novo para excluir"; } };
@@ -672,7 +674,7 @@ function openPicker(){
   $("#catq").addEventListener("input", e=>{ $("#pkList").innerHTML = pickerList(e.target.value); });
   $("#pkClose").onclick = closeSheet;
 }
-function closeSheet(){ openK = null; $("#sheet").dataset.k = ""; $("#scrim").classList.add("hidden"); }
+function closeSheet(){ openK = null; tresD = ""; $("#sheet").dataset.k = ""; $("#scrim").classList.add("hidden"); }
 
 /* ---------- eventos ---------- */
 const copyTo = e => { const c=e.target.closest("[data-copy]"); if(c) copy(c.dataset.copy,"Número copiado. Cole no discador."); return !!c; };
