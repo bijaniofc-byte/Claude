@@ -572,7 +572,7 @@ function openSheet(k){
   const wa = waUrl(b, v.msg||"");
   $("#sheet").innerHTML = `
     <div class="grab"></div>
-    ${tresD===k?`<div class="box3d" id="box3d"><p class="note">Montando a maquete…</p></div><p class="note">Maquete ilustrativa, montada pelo ramo. Não é a fachada real. Arraste para girar. <a href="${esc(mapsUrl(b))}" target="_blank" rel="noopener">Ver fotos reais no Google Maps</a></p>`:""}
+    ${tresD===k?foto3dHtml(k):""}
     <div class="brand">${scoreHtml(b)}<h2>${esc(b.nome)}</h2></div><p class="why">Oportunidade ${sc.s} de 100: ${esc(sc.why)}.</p>
     <dl>
       <dt>Endereço</dt><dd>${esc(b.endereco)||"—"}</dd>
@@ -613,10 +613,10 @@ function openSheet(k){
     </div>
     <div class="row"><button class="btn sm" id="close">Fechar</button><button class="btn sm" id="del">Excluir da base</button></div>`;
   $("#scrim").classList.remove("hidden"); $("#sheet").dataset.k = k; $("#sheet").scrollTop = keep;
-  if(tresD===k) mostra3d(k); else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
+  if(tresD===k){ liga3dFoto(k); mostra3d(k); } else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
   const q = id => $("#sheet").querySelector(id);
   q("#close").onclick = closeSheet;
-  q("#del").onclick = e=>{ if(e.target.dataset.ok){ delete saved[k]; sel.delete(k); results = results.filter(x=>keyOf(x)!==k); persist(); closeSheet(); draw(); } else { e.target.dataset.ok = 1; e.target.textContent = "Toque de novo para excluir"; } };
+  q("#del").onclick = e=>{ if(e.target.dataset.ok){ apagaFoto(saved[k]?.fach?.foto); delete saved[k]; sel.delete(k); results = results.filter(x=>keyOf(x)!==k); persist(); closeSheet(); draw(); } else { e.target.dataset.ok = 1; e.target.textContent = "Toque de novo para excluir"; } };
   q("#stat").onchange = e=>{ setStatus(k,e.target.value); draw(); openSheet(k); };
   q("#camp").onchange = e=>{ v.camp=e.target.value; persist(); draw(); };
   q("#note").onchange = e=>{ v.note=e.target.value; persist(); };

@@ -22,7 +22,7 @@ const VISUAL = {   // parede, destaque, piso
   servico:["#c08a3e","#2d4f73","#77736c"], auto:["#5b6770","#d8472f","#54585b"], loja:["#4f7d8c","#f0c65a","#cdb797"], escritorio:["#a9a294","#2f5d50","#8f6f52"],
   escola:["#e0a63c","#3a6ea5","#c4a37a"], evento:["#6d5a86","#f2cf83","#a37b58"], igreja:["#e6dcc8","#7a4d34","#8a6547"]
 };
-function montaLoja(T, v){
+function montaLoja(T, v, frente){
   const g = new T.Group(), tipo = tipoLoja(v), [cp,cd,cf] = VISUAL[tipo], seed = parseInt(hash(v.biz.nome).slice(0,8),16), rnd = n => (seed>>>(n%24))%7/6;
   const mats = {}, M = (c,o) => mats[c+JSON.stringify(o||"")] = mats[c+JSON.stringify(o||"")] || new T.MeshStandardMaterial(Object.assign({color:c,roughness:.85,metalness:.02},o));
   const add = (geo,mat,x,y,z,p) => { const m=new T.Mesh(geo,typeof mat==="string"?M(mat):mat); m.position.set(x,y,z); m.castShadow=m.receiveShadow=true; (p||g).add(m); return m; };
@@ -37,7 +37,9 @@ function montaLoja(T, v){
   // vizinhos discretos
   box(1.7,3+rnd(1)*1.4,4.4,"#33443d",-5.05,1.6+rnd(1)*.7,-1.8); box(1.7,2.6+rnd(2)*1.8,4.4,"#3b4a44",5.05,1.4+rnd(2)*.9,-1.8);
   [-1,1].forEach(s=>{ for(let i=0;i<2;i++) box(.5,.6,.05,i^(s>0)?luz("#e9bd72"):M("#1a2420"),s*5.05,1.1+i*1.2,.42); });
-  // casca do prédio, com a frente aberta em vidro
+  let alto = 0;
+  if(frente) alto = montaFoto(T, g, frente, box, add, -1.8, 4.6);
+  else {   // casca do prédio, com a frente aberta em vidro
   const W=7.6, H=3.3, D=4.6, z0=-1.8, zf=z0+D/2, andar = tipo!=="igreja" && tipo!=="auto" && rnd(4)>.45;
   box(W,.12,D,cf,0,.16,z0); box(W,H,.16,"#efe6d4",0,H/2+.2,z0-D/2+.08); box(.18,H,D,parede,-W/2+.09,H/2+.2,z0); box(.18,H,D,parede,W/2-.09,H/2+.2,z0);
   box(W+.1,.16,D+.1,"#d9d2c4",0,H+.28,z0); box(.5,H,.24,parede,-W/2+.25,H/2+.2,zf); box(.5,H,.24,parede,W/2-.25,H/2+.2,zf); box(W,.95,.26,parede,0,H-.2,zf);
@@ -97,19 +99,24 @@ function montaLoja(T, v){
     evento(){ mesa(-2.3,z0-.4,"#f4ecdc"); mesa(0,z0+.7,"#f4ecdc"); mesa(2.3,z0-.4,"#f4ecdc"); box(3,.25,1,"#5a3b2a",0,y+.12,zb+.1); for(let i=0;i<13;i++) bola(.08,luz(["#ffd98a","#ff9f7a","#9fe0c8"][i%3]),-3.4+i*.57,H-.95-Math.sin(i/12*Math.PI*2)*.12,zf+.42); for(let i=0;i<5;i++) bola(.24,[cd,"#c98f96","#8fd0b0"][i%3],-3.1+(i%2)*.3,y+1.6+i*.24,zb+.1); },
     igreja(){ for(let j=0;j<3;j++) [-1.6,1.6].forEach(x=>{ box(2.1,.08,.4,"#8a5a3a",x,y+.45,z0-.5+j*.85); box(2.1,.5,.08,"#8a5a3a",x,y+.7,z0-.3+j*.85); box(.08,.45,.4,"#6d452b",x-1,y+.22,z0-.5+j*.85); box(.08,.45,.4,"#6d452b",x+1,y+.22,z0-.5+j*.85); }); box(.9,.04,3.9,"#8f2f2f",0,y+.02,z0); box(1.4,.9,.5,"#e9dfca",0,y+.45,zb); box(.12,1.3,.08,"#6d452b",0,y+2,zb-.3); box(.75,.12,.08,"#6d452b",0,y+2.2,zb-.3); }
   })[tipo]();
+  alto = tipo==="igreja"?7:andar?6.2:4.4;
+  }
   // árvore e poste na calçada
   const ax = -4.9; cyl(.13,1.5,"#6d5138",ax,.85,2); [[0,2.1,0,.75],[.4,1.75,.2,.5],[-.4,1.85,-.1,.52]].forEach(([a,b,cc,r])=>add(new T.IcosahedronGeometry(r,1),M("#3f7d55",{flatShading:true}),ax+a,b,2+cc));
   cyl(.06,2.9,"#1d2623",5.7,1.55,2.3); box(.7,.07,.12,"#1d2623",5.4,3,2.3); box(.4,.06,.16,luz("#ffe2a0"),5.2,2.95,2.3);
-  const p1=new T.PointLight("#ffd9a0",1.1,9,1.6); p1.position.set(0,2.6,z0+.2); g.add(p1); const p2=new T.PointLight("#ffd28a",.55,6,1.6); p2.position.set(5.1,2.7,2.4); g.add(p2);
-  g.userData.alto = tipo==="igreja"?7:andar?6.2:4.4; return g;
+  if(!frente){ const p1=new T.PointLight("#ffd9a0",1.1,9,1.6); p1.position.set(0,2.6,-1.6); g.add(p1); } const p2=new T.PointLight("#ffd28a",.55,6,1.6); p2.position.set(5.1,2.7,2.4); g.add(p2);
+  g.userData.alto = alto; return g;
 }
-function limpa3d(o){ o.traverse(m=>{ if(m.geometry) m.geometry.dispose(); if(m.material){ if(m.material.map) m.material.map.dispose(); m.material.dispose(); } }); }
+function limpa3d(o){ o.traverse(m=>{ if(m.geometry) m.geometry.dispose(); if(m.material){ [].concat(m.material).forEach(x=>{ if(x.map) x.map.dispose(); x.dispose(); }); } }); }
 async function mostra3d(k){
-  const box = $("#box3d"); if(!box) return;
-  if(cena3d && cena3d.k===k){ box.appendChild(cena3d.el); cena3d.liga(); return; }
-  let T; try{ T = await carregaThree(); await document.fonts?.ready; if(tresD!==k || !$("#box3d")) return;
-    if(!cena3d) cena3d = cria3d(T); cena3d.troca(k); $("#box3d").innerHTML = ""; $("#box3d").appendChild(cena3d.el); cena3d.liga();
-  }catch(e){ console.error("3d", e); const b=$("#box3d"); if(b) b.innerHTML = '<p class="note">Este aparelho não conseguiu mostrar o 3D.</p>'; }
+  const box = $("#box3d"); if(!box) return; const f = fachDe(k), ch = k+"|"+chaveFoto(f);
+  if(cena3d && cena3d.k===ch){ box.replaceChildren(cena3d.el); cena3d.liga(); return; }
+  let T, frente = null;
+  try{ T = await carregaThree(); await document.fonts?.ready;
+    if(f) try{ frente = await preparaFrente(f); }catch(e){ console.error("foto", e); msgFoto(k,"Não consegui abrir a foto guardada. Mostrando a maquete ilustrativa."); }
+    if(tresD!==k || !box.isConnected || box.classList.contains("editando")) return;
+    if(!cena3d) cena3d = cria3d(T); cena3d.troca(k, frente, ch); box.replaceChildren(cena3d.el); cena3d.liga();
+  }catch(e){ console.error("3d", e); if(box.isConnected) box.innerHTML = '<p class="note">Este aparelho não conseguiu mostrar o 3D.</p>'; }
 }
 function cria3d(T){
   const r = new T.WebGLRenderer({antialias:true,alpha:true}), el = r.domElement, calmo = matchMedia("(prefers-reduced-motion:reduce)").matches;
@@ -133,5 +140,5 @@ function cria3d(T){
   el.addEventListener("pointermove", e=>{ if(px){ gira((e.clientX-px[0])*.009,(e.clientY-px[1])*.006); px = [e.clientX,e.clientY]; } });
   ["pointerup","pointercancel"].forEach(n=>el.addEventListener(n,()=>px=null));
   el.addEventListener("keydown", e=>{ const m={ArrowLeft:[.15,0],ArrowRight:[-.15,0],ArrowUp:[0,.1],ArrowDown:[0,-.1]}[e.key]; if(m){ e.preventDefault(); gira(...m); } });
-  return {el, liga, k:"", troca(k){ if(loja){ s.remove(loja); limpa3d(loja); } loja = montaLoja(T, saved[k]); s.add(loja); this.k = k; yaw = .5; pitch = .22; tocou = false; t0 = 0; el.setAttribute("aria-label","Maquete 3D ilustrativa de "+saved[k].biz.nome+". Use as setas para girar."); }};
+  return {el, liga, k:"", troca(k, frente, ch){ if(loja){ s.remove(loja); limpa3d(loja); } loja = montaLoja(T, saved[k], frente); s.add(loja); this.k = ch||k; yaw = .5; pitch = .22; tocou = false; t0 = 0; el.setAttribute("aria-label",(frente?"Maquete 3D com a foto da frente de ":"Maquete 3D ilustrativa de ")+saved[k].biz.nome+". Use as setas para girar."); }};
 }
