@@ -73,7 +73,7 @@ const socialsOf = b => NETS.map(n=>({n:n.n,u:cleanNet(n,b[n.k])})).filter(x=>x.u
 const socialsHtml = (b,cls) => { const s=socialsOf(b); return s.length ? `<div class="soc">${s.map(x=>`<a href="${esc(x.u)}" target="_blank" rel="noopener">${x.n}</a>`).join("")}</div>` : ""; };
 const keyOf = b => (b.nome+"|"+(b.endereco||"")).toLowerCase();
 // Site próprio: aceita "www.loja.com.br" sem https e recusa rede social, mapa, guia e app de entrega
-const NOT_OWN = /(^|\.)(facebook\.com|fb\.com|instagram\.com|tiktok\.com|youtube\.com|linkedin\.com|x\.com|twitter\.com|linktr\.ee|wa\.me|whatsapp\.com|google\.com|google\.com\.br|goo\.gl|ifood\.com\.br|rappi\.com\.br|ubereats\.com|tripadvisor\.com|tripadvisor\.com\.br|booking\.com|airbnb\.com|airbnb\.com\.br|doctoralia\.com\.br|guiamais\.com\.br|telelistas\.net|apontador\.com\.br|solutudo\.com\.br|yelp\.com|yelp\.com\.br|foursquare\.com|waze\.com|cnpj\.biz|econodata\.com\.br|gympass\.com|wellhub\.com|totalpass\.com|reclameaqui\.com\.br|mercadolivre\.com\.br|shopee\.com\.br|olx\.com\.br)$/i;
+const NOT_OWN = /(^|\.)(facebook\.com|fb\.com|instagram\.com|tiktok\.com|youtube\.com|linkedin\.com|x\.com|twitter\.com|linktr\.ee|wa\.me|whatsapp\.com|google\.com|google\.com\.br|goo\.gl|ifood\.com\.br|rappi\.com\.br|ubereats\.com|tripadvisor\.com|tripadvisor\.com\.br|booking\.com|airbnb\.com|airbnb\.com\.br|doctoralia\.com\.br|guiamais\.com\.br|telelistas\.net|apontador\.com\.br|solutudo\.com\.br|yelp\.com|yelp\.com\.br|foursquare\.com|waze\.com|cnpj\.biz|econodata\.com\.br|gympass\.com|wellhub\.com|totalpass\.com|reclameaqui\.com\.br|mercadolivre\.com\.br|shopee\.com\.br|olx\.com\.br|99app\.com|acharacademia\.com\.br|restaurantguru\.com|cardapio\.menu|cnpj\.ws|casadosdados\.com\.br|paginaamarela\.com\.br|benditoguia\.com\.br)$/i;
 function cleanSite(v){
   v = String(v||"").trim(); if(!v || /\s/.test(v)) return "";
   if(!/^https?:\/\//i.test(v)) v = "https://"+v;
@@ -81,7 +81,9 @@ function cleanSite(v){
 }
 const hasSite = b => !!cleanSite(b.site);
 // "sem" só depois de uma busca dedicada não achar nada; antes disso é "ver" (a verificar)
-const siteState = b => hasSite(b) ? "tem" : b.semSiteEm ? "sem" : "ver";
+// REGRA 2: duas pesquisas independentes, com 6 e 5 buscas no mínimo. Quem foi conferida pela regra antiga volta a "ver".
+const REGRA = 2;
+const siteState = b => hasSite(b) ? "tem" : b.semSiteEm && b.semSiteV>=REGRA ? "sem" : "ver";
 const SITE_ORDER = {sem:0, ver:1, tem:2};
 const siteTag = b => ({tem:'<span class="tag">Tem site</span>', sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
 // O app só mostra quem não tem site (conferido) e tem Instagram; o WhatsApp é um extra. As outras ficam guardadas, para a busca não trazer de novo.
@@ -111,8 +113,8 @@ function setSite(b, site, verified){
   const k = keyOf(b), v = saved[k], had = hasSite(b);
   new Set([b, v?.biz, ...results.filter(x=>keyOf(x)===k)]).forEach(x=>{
     if(!x) return;
-    if(site){ x.site = site; delete x.semSiteEm; }
-    else if(verified){ x.site = ""; x.semSiteEm = new Date().toLocaleDateString("pt-BR"); }
+    if(site){ x.site = site; delete x.semSiteEm; delete x.semSiteV; }
+    else if(verified){ x.site = ""; x.semSiteEm = new Date().toLocaleDateString("pt-BR"); x.semSiteV = REGRA; }
   });
   if(site && !had && v?.msg) v.msgVelha = true;   // a mensagem foi escrita sem saber do site
 }
@@ -214,36 +216,52 @@ Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da bus
   return add;
 }
 
+// O que conta como site, igual nas duas pesquisas
+const CONTA_SITE = `CONTA como site: endereço próprio (.com.br, .com, .net e outros), site feito em Wix, WordPress, Google Sites, Canva, Carrd ou parecido, página da unidade no site da rede ou franquia, e também página própria de pedidos, cardápio digital ou agendamento com o nome da empresa (ola.click, anota.ai, whatsmenu, saipos, cardapioweb, menudino, goomer, pedircomida, deliverydireto, trinks, booksy e parecidos).
+NÃO conta: Instagram, Facebook, TikTok, Linktree sem site dentro, Google Maps, iFood, Rappi, 99Food, Uber Eats, Wellhub, TotalPass, guias, listas de empresas e páginas de CNPJ.
+Confirme pela cidade, endereço, telefone ou nome do perfil que o site é desta empresa e não de outra com nome parecido.`;
+const fichaDe = b => `Empresa: ${b.nome}\nEndereço: ${b.endereco||"não informado"}\nCidade: ${placeOf(b)}\nTelefone: ${b.telefone||"não informado"}${waOf(b)?"\nWhatsApp: "+fmtBR(waOf(b).n):""}\nRedes: ${socialsOf(b).map(x=>x.u).join(" ")||"nenhuma conhecida"}`;
+async function checkOne(s, b, run){
+  const p1 = `Descubra se esta empresa tem SITE, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP. O erro mais grave é dizer que não tem site quando tem. Use todo o tempo que precisar e não pare na primeira busca vazia.
+${fichaDe(b)}
+Faça pelo menos 6 buscas na web DIFERENTES, uma de cada tipo:
+1. nome e cidade; 2. nome junto e sem espaços com ".com.br" e "site oficial"; 3. nome com "cardápio", "pedir online", "agendar" ou "planos", conforme o ramo; 4. o telefone ou WhatsApp; 5. o @ do Instagram ou a página do Facebook, vendo o link que aparece na bio; 6. nome com a rua ou o bairro em guias, no Google Maps e em notícias, que costumam citar o site.
+Tente também o nome sem acento, abreviado, sem palavras como "academia" ou "pizzaria", o nome antigo e a razão social. Se for rede ou franquia, procure o site da rede. Se algum resultado citar um endereço de site, faça outra busca por ele.
+${CONTA_SITE}
+Instagram: informe só o perfil oficial desta empresa; se puder ser de outra, deixe vazio. WhatsApp: só se a página disser que o número é WhatsApp desta empresa; ser celular não basta.
+Responda SOMENTE com um objeto JSON: {"resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","buscas":["cada busca que você fez"]}.
+Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida" se a bio tem um link de site ou de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
+  const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId || !a) return;
+  const n1 = L(a.buscas,20); let site = cleanSite(a.site);
+  if(!igOf(b) && (a.instagram || n1.length>=6)) setInsta(b, a.instagram);
+  if(!waOf(b) && (a.whatsapp || n1.length>=6)) setWhats(b, a.whatsapp, a.fonteWhatsapp);
+  if(a.resultado==="tem" && site) return setSite(b, site);
+  // sem Instagram a empresa não entra na lista, então não vale a segunda pesquisa
+  if(a.resultado!=="nao_tem" || site || n1.length<6 || !igOf(b)) return;
+  const p2 = `Outra pessoa pesquisou esta empresa e disse que ela NÃO tem site. Seu trabalho é provar que essa pessoa errou: ache o site.
+${fichaDe(b)}
+Buscas já feitas, NÃO repita: ${n1.join("; ")}.
+Faça pelo menos 5 buscas novas. Imagine como o endereço do site se chamaria (nome junto, com a cidade, com o bairro, com o ramo, com "delivery" ou "oficial") e procure cada um. Procure também o nome junto com plataformas de cardápio, pedido ou agendamento, reportagens e vídeos que digam "pelo site", e o site da rede ou franquia, ou da marca antiga do mesmo dono no mesmo endereço.
+${CONTA_SITE}
+Responda SOMENTE com um objeto JSON: {"resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["cada busca nova que você fez"]}. Use "duvida" se achou uma pista de site que não conseguiu confirmar. Nunca invente endereço.`;
+  const c = await s.json(p2, {webSearch:true, modelTier:"default"}); if(run!==runId || !c) return;
+  site = cleanSite(c.site);
+  if(c.resultado==="tem" && site) setSite(b, site);
+  else if(c.resultado==="nao_tem" && !site && L(c.buscas,20).length>=5) setSite(b, "", true);
+}
 async function checkSites(list){
   list = list.filter(b=>!hasSite(b));
   if(!list.length || checking) return;
   const run = runId; checking = {done:0, total:list.length}; draw();
-  let fail = "";
+  let fail = "", i = 0;
   try{
     const s = await getSample();
     if(!webOK) throw new Error("A pesquisa na web não está disponível agora, então não dá para confirmar quem tem site.");
-    for(let i=0; i<list.length; i+=4){
-      const lot = list.slice(i,i+4);
-      const prompt = `Descubra três coisas sobre cada empresa abaixo: se tem SITE PRÓPRIO, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP. Um erro comum é dizer que não tem site quando tem, então procure com insistência.
-${lot.map((b,n)=>`${n+1}. ${b.nome} | ${b.endereco||"endereço não informado"} | ${placeOf(b)}${b.telefone?" | tel. "+b.telefone:""}${igOf(b)?" | Instagram já confirmado":" | falta o Instagram"}${waOf(b)?" | WhatsApp já confirmado":" | falta o WhatsApp"}${socialsOf(b).length?" | "+socialsOf(b).map(x=>x.u).join(" "):""}`).join("\n")}
-Para CADA empresa faça pelo menos 3 buscas na web diferentes: (a) nome e cidade; (b) nome e "site oficial" ou o nome junto com ".com.br"; (c) nome com telefone, bairro ou perfil do Instagram ou Facebook, vendo se o perfil ou o Google Maps aponta para um site. Tente também o nome sem acento, abreviado e sem palavras como "academia" ou "restaurante".
-Site próprio é um endereço da empresa, inclusive feito em Wix, WordPress, Google Sites ou parecido, ou a página da unidade no site da rede. NÃO conta: rede social, Linktree, Google Maps, iFood, guias e listas de empresas. Confirme pela cidade, endereço ou telefone que o site é desta empresa e não de uma com nome parecido.
-Instagram: para as que estão com "falta o Instagram", procure o perfil oficial desta empresa e confirme pela cidade, endereço ou telefone. Se o perfil puder ser de outra com nome parecido, deixe vazio.
-WhatsApp: para as que estão com "falta o WhatsApp", procure um link wa.me, um botão ou um texto que diga WhatsApp no Instagram, Facebook, Google Maps ou guias. Só informe se a página disser que aquele número é WhatsApp desta empresa. Ser celular não basta.
-Responda SOMENTE com um array JSON com um item por empresa: [{"n":1,"instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["as buscas que você fez para esta empresa"]}].
-Use "nao_tem" só se fez as 3 buscas e nenhuma mostrou site. Se achou um site mas não tem certeza de que é dela, ou se buscou pouco, use "duvida". Nunca invente endereço.`;
-      const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
-      if(run!==runId) return;
-      (Array.isArray(out)?out:[]).forEach(o=>{
-        const b = lot[Number(o?.n)-1]; if(!b) return;
-        const site = cleanSite(o.site);
-        if(!igOf(b) && (o.instagram || L(o.buscas,9).length>=3)) setInsta(b, o.instagram);
-        if(!waOf(b) && (o.whatsapp || L(o.buscas,9).length>=3)) setWhats(b, o.whatsapp, o.fonteWhatsapp);
-        if(o.resultado==="tem" && site) setSite(b, site);
-        else if(o.resultado==="nao_tem" && !site && L(o.buscas,9).length>=3) setSite(b, "", true);
-      });
-      checking.done = Math.min(i+4, list.length); persist(); draw();
-    }
+    // duas empresas por vez, cada uma com a sua pesquisa
+    const fila = async () => { while(i<list.length && !fail && run===runId){ const b = list[i++];
+      try{ await checkOne(s, b, run); }catch(e){ if(e?.code==="invalid_json" || e instanceof SyntaxError) console.error("conferir", e); else { fail = explain(e); return; } }
+      if(run!==runId) return; checking.done++; persist(); draw(); } };
+    await Promise.all([fila(), fila()]);
   }catch(e){ fail = explain(e); }
   if(run!==runId) return;
   checking = null; sortBySite(); persist(); draw();
@@ -282,7 +300,6 @@ Regras da mensagem: português do Brasil, simpática, curta e direta. São EXATA
     };
     saved[k].msg = saved[k].r.mensagem;
     if(saved[k].r.site) setSite(b, saved[k].r.site);
-    else if(!hasSite(b) && o.temSite===false && webOK && L(o.buscasSite,9).length>=3) setSite(b, "", true);
     delete saved[k].msgVelha;
     Object.assign(b, cleanSocials(b, o));
     if(!b.telefone || !b.whatsapp){ const c = cleanContact({telefone:b.telefone||o.telefone, whatsapp:b.whatsapp||o.whatsapp, fonteContato:b.fonteContato||o.fonteContato}); b.telefone=c.telefone; b.whatsapp=c.whatsapp; b.fonteContato=c.fonteContato; }
@@ -397,7 +414,7 @@ function buscarHtml(){
       <div class="stats">${stat(list.length,"Prontas",1)}${stat(comSite,"Têm site")}${stat(resto,run?"Conferindo":"Escondidas")}</div>
       ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
       ${!run&&results.length&&list.length<j.target&&!j.stopped&&!errMsg?`<p class="note">${list.length?"Não achei mais empresas com Instagram e sem site aqui.":"Nenhuma empresa com Instagram e sem site confirmada aqui."} Tente outro bairro ou um ramo parecido.</p>`:""}
-      ${run?`<p class="note">Cada rodada leva perto de um minuto. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
+      ${run?`<p class="note">Cada empresa passa por duas pesquisas, com 11 buscas no mínimo. Pode levar vários minutos. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
     </section>`:""}
   </div>
   <div class="col">
@@ -633,7 +650,8 @@ function openSheet(k){
       <dt>Redes</dt><dd>${socialsOf(b).length?socialsHtml(b):"nenhuma encontrada"}${r?.atividadeRedes?`<div class="note" style="margin-top:6px">${esc(r.atividadeRedes)}</div>`:""}</dd>
     </dl>
     <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}${bl?"":igBtn(k,v,"btn main sm")}</div>
-    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}</div>
+    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}${hasSite(b)?"":`<button class="btn sm" id="achei">Achei um site</button>`}</div>
+    <div class="hidden" id="acheiBox"><div class="field"><label for="acheiUrl">Endereço do site</label><input class="plain" type="text" id="acheiUrl" inputmode="url" placeholder="Ex.: www.loja.com.br"></div><button class="btn main sm" id="acheiOk">Salvar e tirar da lista</button></div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
     ${!v.loading&&!r?`<button class="btn main" id="doResearch">Pesquisar mais e personalizar a mensagem</button>${v.msg!=null&&!bl?msgBox:""}`:""}
@@ -660,6 +678,8 @@ function openSheet(k){
     </div>
     <div class="row"><button class="btn sm" id="close">Fechar</button><button class="btn sm" id="del">Excluir da base</button></div>`;
   $("#scrim").classList.remove("hidden"); $("#sheet").dataset.k = k; $("#sheet").scrollTop = keep;
+  $("#achei")?.addEventListener("click", ()=>{ $("#acheiBox").classList.toggle("hidden"); $("#acheiUrl").focus(); });
+  $("#acheiOk")?.addEventListener("click", ()=>{ const u = cleanSite($("#acheiUrl").value); if(!u) return toast("Cole o endereço do site da loja"); setSite(b, u); persist(); closeSheet(); draw(); toast("Saiu da lista: tem site"); });
   if(tresD===k){ liga3dFoto(k); mostra3d(k); } else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
   const q = id => $("#sheet").querySelector(id);
   q("#close").onclick = closeSheet;
