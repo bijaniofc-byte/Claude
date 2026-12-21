@@ -230,9 +230,10 @@ input.plain[type=text]{padding-left:14px}
 .kpis .stat:last-child{grid-column:1/-1}
 .brand>*:first-child{flex:none}
 .card .pick{align-self:flex-start}
+.help{display:grid;gap:14px;padding-left:22px}
+.help p{color:var(--mut);font-size:14px;margin-top:2px}
 @media (min-width:900px){
   .kpis .stat:last-child{grid-column:auto}
-  .top .brand small{display:none}
   body{display:grid;grid-template:auto 1fr / 232px 1fr;grid-template-areas:"top main" "nav main"}
   .top{grid-area:top;background:var(--ink-2);border:0;border-right:1px solid var(--line);padding:20px 16px 12px}
   nav{grid-area:nav;display:flex;flex-direction:column;border:0;border-right:1px solid var(--line);padding:8px 12px;gap:4px}

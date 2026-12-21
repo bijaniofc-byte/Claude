@@ -23,7 +23,7 @@ const httpsOnly = u => /^https?:\/\//i.test(u||"") ? u : "";
 
 const store = {
   get(k,d){ try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } },
-  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+  set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 let saved = store.get("pf_saved", {});
 let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fSite:"", fCont:"", fSt:"", camp:""}, store.get("pf_ui", {}));
@@ -100,7 +100,7 @@ const googleUrl = (b,extra="") => "https://www.google.com/search?q="+encodeURICo
 
 function toast(t){ const d=document.createElement("div"); d.className="toast"; d.textContent=t; document.body.appendChild(d); setTimeout(()=>d.remove(),2000); }
 async function copy(t,m){ try{ await navigator.clipboard.writeText(t); toast(m||"Mensagem copiada"); }catch(e){ toast("Selecione o texto e copie"); } }
-function persist(){ store.set("pf_saved",saved); store.set("pf_ui",ui); store.set("pf_camps",camps); }
+function persist(){ saveLocal(); scheduleFlush(); }   // ver sync.js
 
 /* ---------- Claude (pesquisa + texto) ---------- */
 async function getSample(){
@@ -305,8 +305,8 @@ const stat = (n,l,hot) => `<div class="stat ${hot?"hot":""}"><b>${n}</b><span>${
 
 function painelHtml(){
   const a = all(), h = new Date().getHours(), n = f => a.filter(([,v])=>f(v)).length;
-  if(!a.length) return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>Sua base ainda está vazia. Escolha um ramo e uma cidade para trazer as primeiras empresas.</p></div>
-    <button class="btn main" data-go="buscar">Buscar empresas</button>`;
+  if(!a.length) return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${sync==="load"?"Carregando sua lista…":"Sua base ainda está vazia. Escolha um ramo e uma cidade para trazer as primeiras empresas."}</p></div>
+    <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
     <div class="kpis">${stat(a.length,"Empresas")}${stat(n(v=>siteState(v.biz)==="sem"),"Sem site",1)}${stat(n(v=>waOf(v.biz)),"Com WhatsApp")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
@@ -316,7 +316,7 @@ function painelHtml(){
         ${ret.length?`<section class="panel"><h3>Retornos para fazer</h3><div>${ret.slice(0,8).map(([k,v])=>miniHtml(k,v,"Último contato em "+(dia(v.contEm)||"data não registrada"))).join("")}</div></section>`:""}
         <section class="panel"><h3>Melhores para abordar</h3><div>${top.map(([k,v])=>miniHtml(k,v,scoreOf(v.biz).why)).join("")||'<p class="note">Você já abordou todas. Busque mais empresas.</p>'}</div></section>
       </div>
-    </div>`;
+    </div><button class="btn" id="help">Como usar</button>`;
 }
 
 function buscarHtml(){
@@ -365,7 +365,7 @@ const opt = (v,l,cur) => `<option value="${esc(v)}" ${v===(cur||"")?"selected":"
 function empresasHtml(){
   const a = all(), f = filtered(), groups = {}; a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
   const pend = a.filter(([,v])=>siteState(v.biz)==="ver").length;
-  if(!a.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">Sua base está vazia. Tudo o que você buscar fica guardado aqui.</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
+  if(!a.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
   return `<div class="ph"><h2>Empresas</h2><p>${a.length} na sua base, da maior para a menor oportunidade.</p></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
@@ -570,11 +570,25 @@ function clientLink(b){ const n = validBR(me); return CLIENT_URL+"#l-"+slugOf(b.
 function openSettings(){
   openK = null; $("#sheet").dataset.k = ""; $("#sheet").innerHTML = `<div class="grab"></div><h2>Ajustes</h2>
     <div class="field"><label for="meNum">Seu WhatsApp (com DDD)</label><input type="text" id="meNum" inputmode="tel" placeholder="(19) 99999-0000" value="${esc(me)}" style="padding-left:14px"></div>
-    <p class="note">Esse número vai dentro do link que você manda para o cliente, para o botão "Conversar no WhatsApp" abrir a conversa com você. Fica salvo só neste aparelho.</p>
+    <p class="note">Esse número vai dentro do link que você manda para o cliente, para o botão "Conversar no WhatsApp" abrir a conversa com você.</p>
+    <button class="btn" id="helpBtn">Como usar o Prospector</button>
     <div class="row"><button class="btn main sm" id="meSave">Salvar</button><button class="btn sm" id="meClose">Fechar</button></div>`;
   $("#scrim").classList.remove("hidden");
-  $("#meClose").onclick = closeSheet;
-  $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; store.set("pf_me", me); closeSheet(); toast("Salvo"); };
+  $("#meClose").onclick = closeSheet; $("#helpBtn").onclick = openHelp;
+  $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; persist(); closeSheet(); toast("Salvo"); };
+}
+function openHelp(){
+  const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. Deixe a tela aberta até terminar."],
+    ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: provavelmente sem site, bem avaliada e com contato."],
+    ["Peça a mensagem","Abra a empresa e toque em “Pesquisar e escrever mensagem”. O app estuda a loja, aponta um problema e escreve o texto. Leia e ajuste antes de mandar."],
+    ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
+    ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Mande até umas 20 por dia."],
+    ["Acompanhe","Mude a etapa quando a pessoa responder. Depois de 3 dias sem resposta, a empresa aparece no Painel para você retomar."]];
+  openK = null; $("#sheet").dataset.k = "";
+  $("#sheet").innerHTML = `<div class="grab"></div><h2>Como usar</h2><ol class="help">${p.map(([t,d])=>`<li><b>${t}</b><p>${d}</p></li>`).join("")}</ol>
+    <p class="note">Sua lista aparece igual no celular e no computador quando você entra com a mesma conta do Claude. O texto embaixo do nome Prospector avisa se está tudo salvo.</p>
+    <button class="btn main" id="helpOk">Entendi</button>`;
+  $("#scrim").classList.remove("hidden"); $("#sheet").scrollTop = 0; $("#helpOk").onclick = closeSheet;
 }
 function openCard(k){ if(!saved[k]){ const b=results.find(x=>keyOf(x)===k); if(b){ saved[k]={biz:b,status:"novo",note:""}; persist(); } } openSheet(k); }
 const norm2 = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
@@ -610,6 +624,7 @@ $("#gear").onclick = openSettings;
 document.querySelector("nav").addEventListener("click", e=>{ const b=e.target.closest("[data-go]"); if(b) go(b.dataset.go); });
 addEventListener("hashchange", ()=>go(location.hash.slice(1), true));
 const ACT = {
+  help:()=>openHelp(),
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
   verGrupo:()=>{ Object.assign(ui,{grupo:job.novas?job.grupo:"",q:"",fSite:"",fCont:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
@@ -647,4 +662,4 @@ addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().map
 // limpa números e redes antigos sem fonte (roda depois de todas as definições)
 try{ Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); if(v){ delete v.loading; if(!STATUS[v.status]) v.status="novo"; if(["contatado","followup"].includes(v.status)&&!v.contEm) v.contEm=hoje(); } if(v?.biz){ v.biz.site = cleanSite(v.biz.site); if(!v.biz.site && cleanSite(v.r?.site)) setSite(v.biz, cleanSite(v.r.site)); } }); }catch(e){ console.error(e); }
 results = ui.last ? all().filter(([,v])=>v.grupo===ui.last).map(([,v])=>v.biz) : []; sortBySite();
-persist(); go(location.hash.slice(1) || (all().length?"painel":"buscar"), true);
+startSync(); persist(); go(location.hash.slice(1) || (all().length?"painel":"buscar"), true);

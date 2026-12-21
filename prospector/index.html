@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Prospector de empresas</title>
-<meta name="claude:search" content="Sistema de prospecção para vender sites a pequenas empresas do Brasil: busca por ramo e cidade com mapa, base de empresas com nota de oportunidade de 0 a 100, conferência de quem tem site, mensagem pronta para WhatsApp e campanhas em quadro de etapas (CRM, funil, kanban). Painel com retornos pendentes. Visual escuro em verde floresta e preto suave, para celular e computador.">
+<meta name="claude:search" content="Sistema de prospecção para vender sites a pequenas empresas do Brasil: busca por ramo e cidade com mapa, base de empresas com nota de oportunidade de 0 a 100, conferência de quem tem site, mensagem pronta para WhatsApp e campanhas em quadro de etapas (CRM, funil, kanban). Painel com retornos pendentes e lista sincronizada entre aparelhos. Visual escuro em verde floresta e preto suave, para celular e computador.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,7 +16,7 @@
 <header class="top">
   <div class="brand">
     <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></span>
-    <div><b>Prospector</b><small>Felipe Bijani · Criador de sites</small></div>
+    <div><b>Prospector</b><small id="sync" role="status">Carregando sua lista…</small></div>
     <button class="gear" id="gear" aria-label="Ajustes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
 </header>
@@ -34,6 +34,7 @@
 
 <script src="leaflet.js"></script>
 <script src="topojson.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
