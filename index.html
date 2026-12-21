@@ -233,7 +233,7 @@ function openCfg(){
     </select>
     <h4>Chave da API do Google (opcional)</h4>
     <input type="password" id="cKey" placeholder="AIza..." value="${esc(cfg.gkey)}" autocomplete="off">
-    <p class="hint">Com a chave da <b>Places API (New)</b> você vê as empresas direto do Google Maps, com nota, avaliações, site e telefone. Fica salva só neste navegador. No Google Cloud, restrinja a chave ao seu domínio e à Places API. Sem chave, o app usa o OpenStreetMap, que é grátis mas tem menos empresas e menos dados.</p>
+    <p class="hint">Com a chave, o mapa passa a ser o <b>Google Maps</b> (ative a <b>Maps JavaScript API</b> e a <b>Places API (New)</b> no Google Cloud) e as empresas vêm do Google com a <b>Places API (New)</b> você vê as empresas direto do Google Maps, com nota, avaliações, site e telefone. Fica salva só neste navegador. No Google Cloud, restrinja a chave ao seu domínio e à Places API. Sem chave, o app usa o OpenStreetMap, que é grátis mas tem menos empresas e menos dados.</p>
     <h4>Mensagem – empresa SEM site</h4>
     <textarea id="cTplNo" rows="9">${esc(cfg.tplNo)}</textarea>
     <h4>Mensagem – empresa COM site</h4>
@@ -245,7 +245,7 @@ function openCfg(){
       <button class="btn" id="cPin">Trocar PIN</button>
     </div>`);
   $('#cSrc').value = cfg.source;
-  $('#cSave').onclick = ()=>{ cfg.source=$('#cSrc').value; cfg.gkey=$('#cKey').value.trim(); cfg.tplNo=$('#cTplNo').value; cfg.tplSite=$('#cTplSite').value; saveCfg(); closeModal(); toast('Salvo'); };
+  $('#cSave').onclick = ()=>{ cfg.source=$('#cSrc').value; cfg.gkey=$('#cKey').value.trim(); cfg.tplNo=$('#cTplNo').value; cfg.tplSite=$('#cTplSite').value; saveCfg(); toast('Salvo. Recarregando o mapa…'); setTimeout(()=>location.reload(),600); };
   $('#cReset').onclick = ()=>{ $('#cTplNo').value=DEF_TPL.nosite; $('#cTplSite').value=DEF_TPL.site; };
   $('#cPin').onclick = ()=>{ try{localStorage.removeItem('fb_pin');}catch(e){} location.reload(); };
 }
@@ -258,11 +258,54 @@ $('#modal').addEventListener('click', e=>{ if(e.target.id==='modal' || e.target.
 document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeModal(); });
 
 /* ============ mapa ============ */
-let map, layer, center = null, markers = {};
-function initMap(){
+let map, layer, center = null, markers = {}, G = false;
+function loadGoogle(){
+  return new Promise((res,rej)=>{
+    window.__gm = res; window.gm_authFailure = ()=>rej(new Error('auth'));
+    const s = document.createElement('script');
+    s.src = 'https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(cfg.gkey)+'&callback=__gm&language=pt-BR&region=BR';
+    s.onerror = ()=>rej(new Error('load')); document.head.appendChild(s);
+    setTimeout(()=>rej(new Error('timeout')),12000);
+  });
+}
+async function initMap(){
+  if(cfg.gkey && cfg.source!=='osm'){
+    try{
+      await loadGoogle();
+      map = new google.maps.Map($('#map'), {center:{lat:-14.2,lng:-51.9}, zoom:4, mapTypeControl:true, streetViewControl:true, fullscreenControl:false, gestureHandling:'greedy', clickableIcons:true});
+      G = true; return;
+    }catch(e){ toast('Google Maps não carregou. Usando OpenStreetMap.'); }
+  }
   map = L.map('map').setView([-14.2, -51.9], 4);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap'}).addTo(map);
   layer = L.layerGroup().addTo(map);
+}
+const mapReady = initMap();
+async function drawMap(list, fit){
+  await mapReady;
+  const color = r => hasSite(r) ? '#3b82f6' : '#22c55e';
+  Object.values(markers).forEach(m=>{ G ? m.setMap(null) : 0; });
+  if(!G) layer.clearLayers();
+  markers = {};
+  const pts = [];
+  list.forEach(r=>{
+    if(r.lat==null) return;
+    let m;
+    if(G){
+      m = new google.maps.Marker({position:{lat:r.lat,lng:r.lon}, map, title:r.name,
+        icon:{path:google.maps.SymbolPath.CIRCLE, scale:9, fillColor:color(r), fillOpacity:1, strokeColor:'#fff', strokeWeight:2}});
+      m.addListener('click', ()=>openLead(r.id));
+    } else {
+      m = L.circleMarker([r.lat,r.lon],{radius:8,color:'#fff',weight:1.5,fillColor:color(r),fillOpacity:.95}).addTo(layer);
+      m.bindTooltip(r.name); m.on('click',()=>openLead(r.id));
+    }
+    markers[r.id] = m; pts.push([r.lat,r.lon]);
+  });
+  if(center) pts.push([center.lat,center.lon]);
+  if(fit && pts.length){
+    if(G){ const b = new google.maps.LatLngBounds(); pts.forEach(p=>b.extend({lat:p[0],lng:p[1]})); setTimeout(()=>{ google.maps.event.trigger(map,'resize'); map.fitBounds(b,40); },50); }
+    else setTimeout(()=>{ map.invalidateSize(); map.fitBounds(pts,{padding:[30,30],maxZoom:16}); },50);
+  }
 }
 
 /* ============ busca ============ */
@@ -369,16 +412,7 @@ function render(fit){
       ${st&&st!=='novo'?`<span class="tag st">${STATUS[st]}</span>`:''}
     </div>`;
   }).join('') || '<div class="empty">Nada para mostrar com esse filtro.</div>';
-  // mapa
-  layer.clearLayers(); markers = {};
-  const pts=[];
-  list.forEach(r=>{
-    if(r.lat==null) return;
-    const m = L.circleMarker([r.lat,r.lon],{radius:8,color:'#fff',weight:1.5,fillColor:hasSite(r)?'#3b82f6':'#22c55e',fillOpacity:.95}).addTo(layer);
-    m.bindTooltip(r.name); m.on('click',()=>openLead(r.id)); markers[r.id]=m; pts.push([r.lat,r.lon]);
-  });
-  if(center) pts.push([center.lat,center.lon]);
-  if(fit && pts.length) setTimeout(()=>{ map.invalidateSize(); map.fitBounds(pts,{padding:[30,30],maxZoom:16}); },50);
+  drawMap(list, fit);
 }
 $('#list').addEventListener('click', e=>{ const c=e.target.closest('.card'); if(c) openLead(c.dataset.id); });
 $('#onlyNoSite').onchange = ()=>render(false);
@@ -404,7 +438,7 @@ function openLead(id){
   const L0 = LEADS[id] || {status:'novo', note:''};
   const q = encodeURIComponent(r.name+' '+(city||''));
   const msg = buildMsg(r);
-  markers[id]?.openTooltip();
+  if(!G) markers[id]?.openTooltip(); else if(markers[id]) map.panTo(markers[id].getPosition());
   openModal(`
     <button class="btn sm close" data-close>✕</button>
     <h2>${esc(r.name)}</h2>
@@ -458,10 +492,10 @@ $('#tabs').addEventListener('click', e=>{
   const b=e.target.closest('button'); if(!b) return;
   [...$('#tabs').children].forEach(x=>x.classList.toggle('on',x===b));
   $('#main').className = b.dataset.v==='map' ? 'showmap' : 'showlist';
-  if(b.dataset.v==='map') setTimeout(()=>map.invalidateSize(),50);
+  if(b.dataset.v==='map') setTimeout(()=>{ G ? google.maps.event.trigger(map,'resize') : map.invalidateSize(); },50);
 });
 
-renderChips(); initMap(); initLock();
+renderChips(); initLock();
 </script>
 </body>
 </html>
