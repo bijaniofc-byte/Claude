@@ -26,7 +26,7 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 let saved = store.get("pf_saved", {});
-let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fSite:"", fCont:"", fSt:"", camp:""}, store.get("pf_ui", {}));
+let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fCont:"", fSt:"", camp:""}, store.get("pf_ui", {}));
 { const m = /^(.*?)[\s,\-\/]+([A-Z]{2})$/.exec(ui.city); if(m){ ui.city = m[1]; ui.uf = m[2]; } }   // formato antigo: "Campinas, SP"
 let camps = store.get("pf_camps", []);
 const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
@@ -84,6 +84,9 @@ const hasSite = b => !!cleanSite(b.site);
 const siteState = b => hasSite(b) ? "tem" : b.semSiteEm ? "sem" : "ver";
 const SITE_ORDER = {sem:0, ver:1, tem:2};
 const siteTag = b => ({tem:'<span class="tag">Tem site</span>', sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
+// O app só mostra quem comprovadamente não tem site. As outras ficam guardadas, para a busca não trazer de novo.
+const semSite = b => siteState(b)==="sem";
+const shown = () => results.filter(semSite);
 const sortBySite = () => results.sort((a,b)=>SITE_ORDER[siteState(a)]-SITE_ORDER[siteState(b)]);
 // Grava o resultado em todas as cópias da empresa (resultados e salvas)
 function setSite(b, site, verified){
@@ -125,14 +128,15 @@ async function search(){
   const j = job = {cat:ui.cat, uf:ui.uf, city:ui.city, cidade, place:(ui.bairro.trim()?ui.bairro.trim()+", ":"")+cidade, target:+ui.qtd, novas:0, rep:0, step:0};
   j.grupo = j.cat+" em "+j.place; const run = ++runId;
   checking = null; results = []; errMsg = ""; ui.last = j.grupo; persist(); draw();
-  // cada rodada traz até 10; duas rodadas seguidas sem novidade encerram a busca
-  for(let vazias=0, n=0; j.novas<j.target && vazias<2 && n<j.target/5; n++){
+  // conta só as sem site; cada rodada traz até 10 e duas rodadas seguidas sem novidade encerram a busca
+  for(let vazias=0, n=0; shown().length<j.target && vazias<2 && n<Math.max(4,j.target/2.5); n++){
     j.step = 0; draw();
     const add = await round(j, run); if(run!==runId) return;
     if(errMsg) break;
     if(!add.length){ vazias++; continue; }
     vazias = 0; j.step = 2; draw();
-    await checkSites(add); if(run!==runId) return;
+    const falha = await checkSites(add); if(run!==runId) return;
+    if(falha){ errMsg = falha; break; }
   }
   j.step = 4; if(!results.length && !errMsg && !j.rep) errMsg = "Não encontrei empresas confirmadas como funcionando. Tente outro bairro, cidade ou ramo.";
   draw();
@@ -145,7 +149,7 @@ async function round(j, run){
     if(!webOK) throw new Error("A pesquisa na web não está disponível agora. Tente mais tarde.");
     const base = Object.values(saved).filter(v=>v.biz.cidade===j.cidade || !v.biz.cidade), have = new Set(base.map(v=>norm(v.biz.nome)));
     const found = [...results, ...base.filter(v=>v.grupo && v.grupo.startsWith(j.cat)).map(v=>v.biz)].map(b=>b.nome).filter((x,i,a)=>a.indexOf(x)===i).slice(0,120).join("; ");
-    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${j.cat}" em ${j.place}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, ${ui.bairro?"todos nesse bairro ou bem perto":"cobrindo bairros diferentes da cidade"}. Prefira pequenos negócios locais, mas inclua qualquer um que esteja funcionando. Inclua também negócios que oferecem esse serviço ou modalidade, mesmo que o nome da empresa não cite o ramo.${found?`\nJá listados, NÃO repita: ${found}.`:""}
+    const prompt = `Use a busca na web para listar estabelecimentos do ramo "${j.cat}" em ${j.place}, Brasil, que existem e ESTÃO FUNCIONANDO hoje (${new Date().toLocaleDateString("pt-BR")}). Traga até 10 por resposta, ${ui.bairro?"todos nesse bairro ou bem perto":"cobrindo bairros diferentes da cidade"}. Dê preferência a pequenos negócios locais que pareçam não ter site próprio (só Instagram, Facebook, WhatsApp ou Google Maps), porque são esses que interessam. Inclua também negócios que oferecem esse serviço ou modalidade, mesmo que o nome da empresa não cite o ramo.${found?`\nJá listados, NÃO repita: ${found}.`:""}
 Responda SOMENTE com um array JSON, sem texto fora dele. Cada item: {"nome":"","endereco":"","telefone":"telefone com DDD exatamente como aparece na fonte, ou vazio","whatsapp":"número de WhatsApp com DDD SOMENTE se a fonte o apresentar como WhatsApp (botão, link wa.me ou texto 'WhatsApp'), senão vazio","fonteContato":"https:// da página onde você viu esse telefone ou WhatsApp, ou vazio","nota":número ou null,"avaliacoes":número ou null,"site":"site oficial começando com https:// ou vazio","instagram":"link do perfil ou vazio","facebook":"link da página ou vazio","tiktok":"link ou vazio","youtube":"link ou vazio","linkedin":"link ou vazio","lat":latitude decimal ou null,"lon":longitude decimal ou null,"situacao":"funcionando","evidencia":"o que mostra que está aberto, como avaliações recentes, horário de funcionamento publicado ou perfil ativo","fonte":"https:// de onde veio a confirmação"}.
 Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da busca e que estão funcionando agora. Exclua as fechadas definitivamente, as temporariamente fechadas, as que mudaram de endereço sem confirmação e qualquer uma em que você tenha dúvida. Procure o telefone e o WhatsApp de cada empresa (Google Maps, site oficial, Instagram, Facebook). Só informe um número se você o viu escrito em uma fonte atual e ativa da empresa, e só marque como WhatsApp se a fonte disser que é WhatsApp. Não deduza WhatsApp só porque o número é celular. Para as redes sociais, informe o link do perfil oficial da própria empresa, visto no site dela, no Google Maps ou nos resultados da busca, e nunca de homônimos de outra cidade. Se não tiver certeza de que o perfil é desta empresa, deixe vazio. Se duas fontes mostram números diferentes ou o número parece antigo, deixe vazio. Nunca invente empresa, telefone, WhatsApp, nota ou site: se não achou o dado, deixe vazio ou null. Para lat e lon, use a posição que aparecer nas fontes (link do Google Maps, por exemplo); se nenhuma mostrar, deixe null. Se não houver mais empresas confirmadas, responda [].`;
     const out = await s.json(prompt, {webSearch:true, modelTier:"default"});
@@ -153,7 +157,6 @@ Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da bus
     const arr = Array.isArray(out) ? out : (out && Array.isArray(out.empresas) ? out.empresas : []);
     j.step = 1;
     arr.filter(b=>b && b.nome && String(b.situacao||"").toLowerCase()==="funcionando" && httpsOnly(String(b.fonte||""))).forEach(b=>{
-      if(j.novas>=j.target) return;
       const n = norm(b.nome), pos = goodPos(b, j.uf, j.city);
       const x = {nome:String(b.nome), endereco:String(b.endereco||""), ...cleanContact(b), ...cleanSocials(b), nota:typeof b.nota==="number"?b.nota:null, avaliacoes:typeof b.avaliacoes==="number"?b.avaliacoes:null, site:cleanSite(b.site), cidade:j.cidade, lat:pos?b.lat:null, lon:pos?b.lon:null, evidencia:String(b.evidencia||""), fonte:String(b.fonte)};
       if(have.has(n) || saved[keyOf(x)]){ j.rep++; return; }
@@ -194,7 +197,8 @@ Use "nao_tem" só se fez as 3 buscas e nenhuma mostrou site. Se achou um site ma
   }catch(e){ fail = explain(e); }
   if(run!==runId) return;
   checking = null; sortBySite(); persist(); draw();
-  if(fail) toast(fail);
+  if(fail && !(job && job.step<3)) toast(fail);
+  return fail;
 }
 const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div>Procurando o site de cada empresa: ${checking.done} de ${checking.total} conferidas.</div>` : "";
 
@@ -304,25 +308,25 @@ const miniHtml = (k,v,txt) => `<button class="mini" data-k="${esc(k)}">${scoreHt
 const stat = (n,l,hot) => `<div class="stat ${hot?"hot":""}"><b>${n}</b><span>${l}</span></div>`;
 
 function painelHtml(){
-  const a = all(), h = new Date().getHours(), n = f => a.filter(([,v])=>f(v)).length;
-  if(!a.length) return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${sync==="load"?"Carregando sua lista…":"Sua base ainda está vazia. Escolha um ramo e uma cidade para trazer as primeiras empresas."}</p></div>
+  const a = all().filter(([,v])=>semSite(v.biz)||v.status!=="novo"), h = new Date().getHours(), n = f => a.filter(([,v])=>f(v)).length;
+  if(!all().length) return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${sync==="load"?"Carregando sua lista…":"Sua base ainda está vazia. Escolha um ramo e uma cidade para trazer as primeiras empresas."}</p></div>
     <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
-    <div class="kpis">${stat(a.length,"Empresas")}${stat(n(v=>siteState(v.biz)==="sem"),"Sem site",1)}${stat(n(v=>waOf(v.biz)),"Com WhatsApp")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
+    <div class="kpis">${stat(n(v=>semSite(v.biz)),"Sem site",1)}${stat(n(v=>semSite(v.biz)&&waOf(v.biz)),"Com WhatsApp")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
     <div class="two">
       <section class="panel"><h3>Funil</h3><div class="funnel">${LANES.map(([s,,c])=>{const q=n(v=>v.status===s);return `<div class="fr"><span>${esc(STATUS[s])}</span><div class="prog"><i style="width:${q/max*100}%;background:${c}"></i></div><b>${q}</b></div>`;}).join("")}</div></section>
       <div class="col">
         ${ret.length?`<section class="panel"><h3>Retornos para fazer</h3><div>${ret.slice(0,8).map(([k,v])=>miniHtml(k,v,"Último contato em "+(dia(v.contEm)||"data não registrada"))).join("")}</div></section>`:""}
-        <section class="panel"><h3>Melhores para abordar</h3><div>${top.map(([k,v])=>miniHtml(k,v,scoreOf(v.biz).why)).join("")||'<p class="note">Você já abordou todas. Busque mais empresas.</p>'}</div></section>
+        <section class="panel"><h3>Melhores para abordar</h3><div>${top.map(([k,v])=>miniHtml(k,v,scoreOf(v.biz).why)).join("")||'<p class="note">Nenhuma empresa sem site esperando contato. Faça uma busca nova.</p>'}</div></section>
       </div>
     </div><button class="btn" id="help">Como usar</button>`;
 }
 
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
-  const semPos = results.filter(b=>b.lat==null).length;
-  return `<div class="ph"><h2>Buscar empresas</h2><p>Traz só empresas novas, confere quem tem site e salva tudo na sua base.</p></div>
+  const list = shown(), semPos = list.filter(b=>b.lat==null).length, comSite = results.filter(hasSite).length, pend = results.length-list.length-comSite;
+  return `<div class="ph"><h2>Buscar empresas</h2><p>Mostra só quem não tem site. Cada empresa é conferida antes de aparecer.</p></div>
   <div class="two"><div class="col">
     <section class="panel">
       <div class="field"><label>Ramo</label><button class="btn pickbtn" id="allCats"><span>${esc(ui.cat)}</span><span class="note">Trocar (${CATS.length})</span></button></div>
@@ -331,50 +335,49 @@ function buscarHtml(){
         <div class="field"><label for="city">Cidade</label><input class="plain" type="text" id="city" list="cities" placeholder="Ex.: Niterói" value="${esc(ui.city)}" autocomplete="off"><datalist id="cities">${cityNames(ui.uf).map(n=>`<option value="${esc(n)}">`).join("")}</datalist></div>
       </div>
       <div class="field"><label for="bairro">Bairro (opcional)</label><input class="plain" type="text" id="bairro" placeholder="Ex.: Icaraí" value="${esc(ui.bairro)}" autocomplete="off"></div>
-      <div class="field"><label for="qtd">Quantas empresas novas</label><select id="qtd">${[10,20,30,50].map(n=>`<option value="${n}" ${n===+ui.qtd?"selected":""}>Até ${n}</option>`).join("")}</select></div>
+      <div class="field"><label for="qtd">Quantas empresas sem site</label><select id="qtd">${[10,20,30,50].map(n=>`<option value="${n}" ${n===+ui.qtd?"selected":""}>Cerca de ${n}</option>`).join("")}</select></div>
       ${run?`<button class="btn" id="stop">Parar busca</button>`:`<button class="btn main" id="go">Buscar ${esc(ui.cat.toLowerCase())}</button>`}
       ${errMsg?`<div class="err" role="alert">${esc(errMsg)}</div>`:""}
     </section>
     ${j?`<section class="panel" role="status">
       <div class="sect">${run?"Buscando":j.stopped?"Busca parada":"Busca concluída"}<span>${esc(j.cat)} · ${esc(j.place)}</span></div>
-      <div class="prog"><i style="width:${run?Math.min(95,Math.max(4,j.novas/j.target*100)):100}%"></i></div>
+      <div class="prog"><i style="width:${run?Math.min(95,Math.max(4,list.length/j.target*100)):100}%"></i></div>
       <div class="steps">${step(0,"Procurar na web")}${step(1,"Salvar as novas")}${step(2,checking?`Conferir sites (${checking.done}/${checking.total})`:"Conferir sites")}${step(3,"Pronto")}</div>
-      <div class="stats">${stat(j.novas,"Novas",1)}${stat(j.rep,"Repetidas")}${stat(results.filter(b=>siteState(b)==="sem").length,"Sem site")}</div>
-      ${!run&&!j.novas&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
-      ${!run&&j.novas&&j.novas<j.target&&!j.stopped&&!errMsg?`<p class="note">Não achei mais empresas confirmadas aqui. Tente outro bairro ou um ramo parecido.</p>`:""}
+      <div class="stats">${stat(list.length,"Sem site",1)}${stat(comSite,"Têm site")}${stat(pend,run?"Conferindo":"Sem certeza")}</div>
+      ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
+      ${!run&&results.length&&list.length<j.target&&!j.stopped&&!errMsg?`<p class="note">${list.length?"Não achei mais empresas sem site aqui.":"Nenhuma empresa sem site confirmada aqui."} Tente outro bairro ou um ramo parecido.</p>`:""}
       ${run?`<p class="note">Cada rodada leva perto de um minuto. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
     </section>`:""}
   </div>
   <div class="col">
     <div class="mapbox" id="mapbox"></div>
-    <div class="legend"><span><i style="background:var(--brass)"></i>Sem site</span><span><i style="background:var(--mint)"></i>Tem site</span><span><i style="background:#90a197"></i>A conferir</span></div>
-    ${results.length?`<a class="btn" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver ${results.length>10?"10 primeiras":"todas"} no Google Maps</a>
+    ${list.length?`<a class="btn" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver ${list.length>10?"10 primeiras":"todas"} no Google Maps</a>
     <p class="note">O número no pino é a nota de oportunidade. ${semPos?semPos+(semPos===1?" empresa não tem":" empresas não têm")+" posição confirmada e só aparece"+(semPos===1?"":"m")+" na lista. ":""}Posições aproximadas.</p>`:""}
   </div></div>
-  ${results.length?`<div class="sect">Resultados<span>${results.length}</span></div><div class="list">${results.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`:""}`;
+  ${list.length?`<div class="sect">Sem site<span>${list.length}</span></div><div class="list">${list.map(b=>cardHtml(b,keyOf(b))).join("")}</div>`:""}`;
 }
 
 function filtered(){
-  const q = norm2(ui.q), f = ui.fSite, c = ui.fCont, s = ui.fSt;
+  const q = norm2(ui.q), c = ui.fCont, s = ui.fSt;
   return all().filter(([k,v])=>{ const b=v.biz;
-    return (!ui.grupo||v.grupo===ui.grupo) && (!q||norm2(b.nome+" "+b.endereco).includes(q)) && (!f||siteState(b)===f) && (!s||v.status===s)
+    return semSite(b) && (!ui.grupo||v.grupo===ui.grupo) && (!q||norm2(b.nome+" "+b.endereco).includes(q)) && (!s||v.status===s)
       && (!c||(c==="wa"?!!waOf(b):c==="tel"?!!(b.telefone||waOf(b)):!b.telefone&&!waOf(b)));
   }).sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s);
 }
 const opt = (v,l,cur) => `<option value="${esc(v)}" ${v===(cur||"")?"selected":""}>${esc(l)}</option>`;
 function empresasHtml(){
-  const a = all(), f = filtered(), groups = {}; a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
-  const pend = a.filter(([,v])=>siteState(v.biz)==="ver").length;
-  if(!a.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
-  return `<div class="ph"><h2>Empresas</h2><p>${a.length} na sua base, da maior para a menor oportunidade.</p></div>
+  const t = all(), a = t.filter(([,v])=>semSite(v.biz)), f = filtered(), groups = {}; [...sel].forEach(k=>{ if(!saved[k]||!semSite(saved[k].biz)) sel.delete(k); }); a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
+  const comSite = t.filter(([,v])=>hasSite(v.biz)).length, pend = t.filter(([,v])=>siteState(v.biz)==="ver").length;
+  if(ui.grupo && !groups[ui.grupo] && a.length){ ui.grupo = ""; return empresasHtml(); }
+  if(!t.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
+  return `<div class="ph"><h2>Empresas</h2><p>${a.length} sem site, da maior para a menor oportunidade.${comSite?` ${comSite} com site ${comSite===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
-      <div class="f3"><select id="fSite" aria-label="Site">${opt("","Site",ui.fSite)+opt("sem","Sem site",ui.fSite)+opt("tem","Tem site",ui.fSite)+opt("ver","A conferir",ui.fSite)}</select>
-      <select id="fCont" aria-label="Contato">${opt("","Contato",ui.fCont)+opt("wa","Com WhatsApp",ui.fCont)+opt("tel","Com telefone",ui.fCont)+opt("no","Sem contato",ui.fCont)}</select>
+      <div class="f3"><select id="fCont" aria-label="Contato">${opt("","Contato",ui.fCont)+opt("wa","Com WhatsApp",ui.fCont)+opt("tel","Com telefone",ui.fCont)+opt("no","Sem contato",ui.fCont)}</select>
       <select id="fSt" aria-label="Etapa">${opt("","Etapa",ui.fSt)+Object.entries(STATUS).map(([s,l])=>opt(s,l,ui.fSt)).join("")}</select></div></div>
     ${checkingHtml()}${bulk?`<div class="busy" role="status"><div class="spin"></div><span>Pesquisando ${bulk.done+1} de ${bulk.total}</span><button class="btn sm" id="bulkStop" style="margin-left:auto">Parar</button></div>`:""}
-    <div class="row"><button class="btn sm" id="selAll">${f.length&&f.every(([k])=>sel.has(k))?"Limpar seleção":"Selecionar "+f.length}</button><button class="btn sm" id="csv">Exportar planilha</button>${pend&&!checking&&!(job&&job.step<3)?`<button class="btn sm" id="recheck">Conferir ${pend} ${pend===1?"site":"sites"}</button>`:""}</div>
-    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:'<div class="empty">Nenhuma empresa com esses filtros.</div>'}
+    <div class="row"><button class="btn sm" id="selAll">${f.length&&f.every(([k])=>sel.has(k))?"Limpar seleção":"Selecionar "+f.length}</button><button class="btn sm" id="csv">Exportar planilha</button>${pend&&!checking&&!(job&&job.step<3)?`<button class="btn sm" id="recheck">Conferir ${pend} sem certeza</button>`:""}</div>
+    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":"Nenhuma empresa sem site confirmada ainda."}</div>`}
     ${sel.size?`<div class="actbar"><b>${sel.size} ${sel.size===1?"selecionada":"selecionadas"}</b><button class="btn main sm" id="toCamp">Pôr em campanha</button><button class="btn sm" id="bulk" ${bulk?"disabled":""}>Pesquisar e escrever</button></div>`:""}`;
 }
 
@@ -447,7 +450,7 @@ function drawMap(){
     ufLayer = L_.geoJSON(ufFeatures(ui.uf),{interactive:false,style:f=>norm(f.properties.name)===norm(ui.city)?{color:"#2b9470",weight:2.5,fillColor:"#17543e",fillOpacity:.45}:{color:"#33443c",weight:1,fillColor:"#141d19",fillOpacity:1}}).addTo(map);
   }
   pinLayer.clearLayers();
-  const pts = results.filter(b=>b.lat!=null&&b.lon!=null);
+  const pts = shown().filter(b=>b.lat!=null&&b.lon!=null);
   pts.forEach(b=>L_.marker([b.lat,b.lon],{title:b.nome,alt:b.nome,zIndexOffset:scoreOf(b).s,icon:L_.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,38],html:`<span class="pin ${siteState(b)}"><b>${scoreOf(b).s}</b></span>`})}).on("click",()=>openCard(keyOf(b))).addTo(pinLayer));
   const key = ufShown+"|"+pts.length;
   if(key!==fitKey){ fitKey = key; const c = findCity(ui.uf,ui.city);
@@ -464,7 +467,7 @@ function drawLabels(){
   });
 }
 function allMapsUrl(){
-  const q = r => encodeURIComponent(r.nome+" "+(r.endereco||placeOf(r))), l = results.slice(0,10);
+  const q = r => encodeURIComponent(r.nome+" "+(r.endereco||placeOf(r))), l = shown().slice(0,10);
   if(l.length===1) return mapsUrl(l[0]);
   const mid = l.slice(1,-1).map(q).join("%7C");
   return "https://www.google.com/maps/dir/?api=1&travelmode=driving&origin="+q(l[0])+"&destination="+q(l[l.length-1])+(mid?"&waypoints="+mid:"");
@@ -578,8 +581,8 @@ function openSettings(){
   $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; persist(); closeSheet(); toast("Salvo"); };
 }
 function openHelp(){
-  const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. Deixe a tela aberta até terminar."],
-    ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: provavelmente sem site, bem avaliada e com contato."],
+  const p = [["Busque","Em Buscar, escolha ramo, estado, cidade e quantidade. Comece com 10. O app confere cada empresa e só mostra quem não tem site. Deixe a tela aberta até terminar."],
+    ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Só aparece quem não tem site."],
     ["Peça a mensagem","Abra a empresa e toque em “Pesquisar e escrever mensagem”. O app estuda a loja, aponta um problema e escreve o texto. Leia e ajuste antes de mandar."],
     ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
     ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Mande até umas 20 por dia."],
@@ -626,7 +629,7 @@ addEventListener("hashchange", ()=>go(location.hash.slice(1), true));
 const ACT = {
   help:()=>openHelp(),
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
-  verGrupo:()=>{ Object.assign(ui,{grupo:job.novas?job.grupo:"",q:"",fSite:"",fCont:"",fSt:""}); go("empresas"); },
+  verGrupo:()=>{ Object.assign(ui,{grupo:job.novas?job.grupo:"",q:"",fCont:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(b=>siteState(b)==="ver")),
   toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); },
@@ -649,7 +652,7 @@ $("#screen").addEventListener("change", e=>{
   else if(t.dataset.stage){ setStatus(t.dataset.stage,t.value); draw(); }
   else if(id==="uf"){ ui.uf=t.value; ui.city=""; persist(); draw(); }
   else if(id==="city") drawMap();
-  else if(["qtd","fSite","fCont","fSt"].includes(id)){ ui[id]=t.value; persist(); if(id!=="qtd") draw(); }
+  else if(["qtd","fCont","fSt"].includes(id)){ ui[id]=t.value; persist(); if(id!=="qtd") draw(); }
 });
 $("#screen").addEventListener("keydown", e=>{ if(e.key!=="Enter") return; if(e.target.classList.contains("card")&&e.target.dataset.k) openCard(e.target.dataset.k); else if(e.target.id==="city"||e.target.id==="bairro") search(); });
 let dragK = null;
@@ -657,7 +660,7 @@ $("#screen").addEventListener("dragstart", e=>{ const c=e.target.closest?.("[dat
 $("#screen").addEventListener("dragover", e=>{ const l=e.target.closest("[data-lane]"); document.querySelectorAll(".lane.over").forEach(x=>x!==l&&x.classList.remove("over")); if(dragK&&l){ e.preventDefault(); l.classList.add("over"); } });
 $("#screen").addEventListener("drop", e=>{ const l=e.target.closest("[data-lane]"); if(dragK&&l){ e.preventDefault(); setStatus(dragK,l.dataset.lane); } dragK=null; draw(); });
 $("#screen").addEventListener("dragend", ()=>{ dragK=null; document.querySelectorAll(".lane.over").forEach(x=>x.classList.remove("over")); });
-addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().map(([,v])=>({Empresa:v.biz.nome,Oportunidade:scoreOf(v.biz).s,Etapa:STATUS[v.status],Site:hasSite(v.biz)?cleanSite(v.biz.site):siteState(v.biz)==="sem"?"Sem site":"A conferir",Telefone:v.biz.telefone,WhatsApp:waOf(v.biz)?fmtBR(waOf(v.biz).n):"",Cidade:placeOf(v.biz)}))));
+addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().filter(([,v])=>semSite(v.biz)).map(([,v])=>({Empresa:v.biz.nome,Oportunidade:scoreOf(v.biz).s,Etapa:STATUS[v.status],Site:hasSite(v.biz)?cleanSite(v.biz.site):siteState(v.biz)==="sem"?"Sem site":"A conferir",Telefone:v.biz.telefone,WhatsApp:waOf(v.biz)?fmtBR(waOf(v.biz).n):"",Cidade:placeOf(v.biz)}))));
 
 // limpa números e redes antigos sem fonte (roda depois de todas as definições)
 try{ Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); if(v){ delete v.loading; if(!STATUS[v.status]) v.status="novo"; if(["contatado","followup"].includes(v.status)&&!v.contEm) v.contEm=hoje(); } if(v?.biz){ v.biz.site = cleanSite(v.biz.site); if(!v.biz.site && cleanSite(v.r?.site)) setSite(v.biz, cleanSite(v.r.site)); } }); }catch(e){ console.error(e); }
