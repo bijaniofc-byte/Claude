@@ -26,7 +26,7 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 let saved = store.get("pf_saved", {});
-let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fSt:"", camp:""}, store.get("pf_ui", {}));
+let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fSt:"", camp:"", aba:"sem"}, store.get("pf_ui", {}));
 { const m = /^(.*?)[\s,\-\/]+([A-Z]{2})$/.exec(ui.city); if(m){ ui.city = m[1]; ui.uf = m[2]; } }   // formato antigo: "Campinas, SP"
 let camps = store.get("pf_camps", []);
 const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
@@ -80,15 +80,22 @@ function cleanSite(v){
   try{ const u = new URL(v); return /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(u.hostname) && !NOT_OWN.test(u.hostname) ? u.href : ""; }catch(e){ return ""; }
 }
 const hasSite = b => !!cleanSite(b.site);
+// Páginas feitas dentro de um serviço de pedidos ou de agendamento: a loja tem link, mas não tem site próprio
+const PEDIDOS = /(^|\.)(ola\.click|anota\.ai|whatsmenu\.com\.br|saipos\.com|cardapioweb\.com|menudino\.com|goomer\.app|goomer\.com\.br|pedircomida\.com\.br|deliverydireto\.com\.br|brendi\.com\.br|meucardapio\.ai|instadelivery\.com\.br|pedidosite\.com\.br|neemo\.com\.br|cardapio\.ai|consumer\.com\.br)$/i;
+const AGENDA = /(^|\.)(trinks\.com|booksy\.com|fresha\.com|avec\.app|avec\.beauty|salao99\.com\.br|agendor\.com\.br|appbarber\.com\.br)$/i;
+const pagTipo = b => { const u = cleanSite(b.site); if(!u) return ""; const h = new URL(u).hostname; return PEDIDOS.test(h) ? "pedidos" : AGENDA.test(h) ? "agendamento" : ""; };
 // "sem" só depois de uma busca dedicada não achar nada; antes disso é "ver" (a verificar)
 // REGRA 2: duas pesquisas independentes, com 6 e 5 buscas no mínimo. Quem foi conferida pela regra antiga volta a "ver".
 const REGRA = 2;
-const siteState = b => hasSite(b) ? "tem" : b.semSiteEm && b.semSiteV>=REGRA ? "sem" : "ver";
-const SITE_ORDER = {sem:0, ver:1, tem:2};
-const siteTag = b => ({tem:'<span class="tag">Tem site</span>', sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
+const siteState = b => pagTipo(b) ? "pag" : hasSite(b) ? "tem" : b.semSiteEm && b.semSiteV>=REGRA ? "sem" : "ver";
+const SITE_ORDER = {sem:0, pag:1, ver:2, tem:3};
+const siteTag = b => ({tem:'<span class="tag">Tem site</span>', pag:`<span class="tag">Só página de ${pagTipo(b)}</span>`, sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
 // O app só mostra quem não tem site (conferido) e tem Instagram; o WhatsApp é um extra. As outras ficam guardadas, para a busca não trazer de novo.
 const igOf = b => cleanNet(NETS[0], b.instagram);
 const alvo = b => siteState(b)==="sem" && !!igOf(b);
+const soPagina = b => siteState(b)==="pag";
+// aba aberta em Empresas: "sem" (sem site) ou "pag" (só página de pedidos ou agendamento)
+const naAba = b => ui.aba==="pag" ? soPagina(b) : alvo(b);
 // ainda pode virar alvo: falta conferir o site ou procurar o Instagram
 const pendente = b => !alvo(b) && !hasSite(b) && !(b.semIgEm && !igOf(b));
 const shown = () => results.filter(alvo);
@@ -130,10 +137,15 @@ function persist(){ saveLocal(); scheduleFlush(); }   // ver sync.js
 const SITE_COM = {comida:"cardápio, preços e pedidos",beleza:"serviços, preços e agendamento",barbearia:"cortes, preços e agendamento",fitness:"planos, horários e aulas",luta:"aulas, horários e planos",estudio:"aulas, horários e planos",pet:"serviços, preços e contato",saude:"serviços, horários e agendamento",auto:"serviços, orçamento e contato",servico:"serviços, orçamento e contato",loja:"produtos, preços e contato",escritorio:"serviços e contato",escola:"cursos, horários e matrícula",evento:"fotos, pacotes e orçamento",igreja:"horários, endereço e eventos"};
 const nomeCurto = b => b.nome.split(/\s+[–—|-]\s+|\s*\(/)[0].trim();
 const msgCurta = v => `${nomeCurto(v.biz)}, não encontrei um site de vocês.\nSou o Felipe Bijani e crio sites com ${SITE_COM[tipoLoja(v)]} num lugar só.\nPosso te mostrar um exemplo?`;
+const msgPagina = v => `${nomeCurto(v.biz)}, só achei a página de ${pagTipo(v.biz)} de vocês.\nSou o Felipe Bijani e crio sites próprios, com ${SITE_COM[tipoLoja(v)]} no mesmo lugar.\nPosso te mostrar um exemplo?`;
 // toda loja aprovada tem mensagem; textos longos antigos que ninguém editou são trocados pela versão curta
 function garanteMsg(){
   let n = 0;
-  Object.values(saved).forEach(v=>{ if(!v?.biz || v.loading || !alvo(v.biz) || v.status==="bloqueado") return;
+  Object.values(saved).forEach(v=>{ if(!v?.biz || v.loading || v.status==="bloqueado") return;
+    if(soPagina(v.biz)){ // troca o texto automático que dizia "não encontrei um site"; o que a pessoa editou fica
+      if(v.msg==null || v.msg===msgCurta(v) || (v.r && !v.r.pag && v.msg===v.r.mensagem)){ const m = msgPagina(v); if(v.msg!==m){ v.msg = m; n++; } if(v.msgVelha){ delete v.msgVelha; n++; } }
+      return; }
+    if(!alvo(v.biz)) return;
     const longa = v.msg && v.r && v.msg===v.r.mensagem && v.msg.split(/\s+/).length>50;
     if(v.msg==null || longa){ v.msg = msgCurta(v); n++; } });
   return n;
@@ -219,7 +231,7 @@ Regras rígidas: inclua SOMENTE empresas que você confirmou em uma fonte da bus
 // O que conta como site, igual nas duas pesquisas
 const CONTA_SITE = `CONTA como site: endereço próprio (.com.br, .com, .net e outros), site feito em Wix, WordPress, Google Sites, Canva, Carrd ou parecido, página da unidade no site da rede ou franquia, e também página própria de pedidos, cardápio digital ou agendamento com o nome da empresa (ola.click, anota.ai, whatsmenu, saipos, cardapioweb, menudino, goomer, pedircomida, deliverydireto, trinks, booksy e parecidos).
 NÃO conta: Instagram, Facebook, TikTok, Linktree sem site dentro, Google Maps, iFood, Rappi, 99Food, Uber Eats, Wellhub, TotalPass, guias, listas de empresas e páginas de CNPJ.
-Confirme pela cidade, endereço, telefone ou nome do perfil que o site é desta empresa e não de outra com nome parecido.`;
+Se achar os dois, informe o endereço próprio, e não a página de pedidos ou agendamento. Confirme pela cidade, endereço, telefone ou nome do perfil que o site é desta empresa e não de outra com nome parecido.`;
 const fichaDe = b => `Empresa: ${b.nome}\nEndereço: ${b.endereco||"não informado"}\nCidade: ${placeOf(b)}\nTelefone: ${b.telefone||"não informado"}${waOf(b)?"\nWhatsApp: "+fmtBR(waOf(b).n):""}\nRedes: ${socialsOf(b).map(x=>x.u).join(" ")||"nenhuma conhecida"}`;
 async function checkOne(s, b, run){
   const p1 = `Descubra se esta empresa tem SITE, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP. O erro mais grave é dizer que não tem site quando tem. Use todo o tempo que precisar e não pare na primeira busca vazia.
@@ -284,7 +296,7 @@ Cidade: ${placeOf(b)}
 Site informado: ${cleanSite(b.site)||"nenhum encontrado até agora"}
 Redes já conhecidas: ${socialsOf(b).map(x=>x.u).join(", ")||"nenhuma"}
 
-ANTES DE TUDO, se nenhum site foi informado, procure o site próprio da empresa com pelo menos 3 buscas diferentes (nome e cidade; nome e "site oficial" ou ".com.br"; nome com telefone, bairro ou rede social). Site em Wix, WordPress ou Google Sites conta; rede social, Linktree, iFood e guias não contam. Se achar, preencha "site" e baseie a mensagem no site que existe. Só escreva que a empresa não tem site se fez essas buscas e nada apareceu; na dúvida, não toque nesse assunto.
+ANTES DE TUDO, ${soPagina(b)?`esta empresa só tem uma página de ${pagTipo(b)} num serviço de terceiros, sem site próprio. Procure o site próprio e, se não achar, use esse fato na mensagem. Nunca diga que ela não tem nenhuma página. `:""}se nenhum site foi informado, procure o site próprio da empresa com pelo menos 3 buscas diferentes (nome e cidade; nome e "site oficial" ou ".com.br"; nome com telefone, bairro ou rede social). Site em Wix, WordPress ou Google Sites conta; rede social, Linktree, iFood e guias não contam. Se achar, preencha "site" e baseie a mensagem no site que existe. Só escreva que a empresa não tem site se fez essas buscas e nada apareceu; na dúvida, não toque nesse assunto.
 
 Quem vai escrever: Felipe Bijani, criador de sites para pequenas empresas, que trabalha para clientes em vários lugares, para computador e celular.
 
@@ -300,6 +312,7 @@ Regras da mensagem: português do Brasil, simpática, curta e direta. São EXATA
     };
     saved[k].msg = saved[k].r.mensagem;
     if(saved[k].r.site) setSite(b, saved[k].r.site);
+    if(soPagina(b)) saved[k].r.pag = true;
     delete saved[k].msgVelha;
     Object.assign(b, cleanSocials(b, o));
     if(!b.telefone || !b.whatsapp){ const c = cleanContact({telefone:b.telefone||o.telefone, whatsapp:b.whatsapp||o.whatsapp, fonteContato:b.fonteContato||o.fonteContato}); b.telefone=c.telefone; b.whatsapp=c.whatsapp; b.fonteContato=c.fonteContato; }
@@ -317,7 +330,7 @@ const placeOf = b => b.cidade || ui.city;
 // Nota de oportunidade de 0 a 100 para quem vende site. Regra fixa, sem adivinhação.
 function scoreOf(b){
   const st = siteState(b), why = []; let s = 0;
-  if(st==="sem"){ s+=45; why.push("não tem site"); } else if(st==="ver"){ s+=20; why.push("site ainda não conferido"); } else { s+=5; why.push("já tem site"); }
+  if(st==="sem"){ s+=45; why.push("não tem site"); } else if(st==="pag"){ s+=30; why.push("só tem página de "+pagTipo(b)); } else if(st==="ver"){ s+=20; why.push("site ainda não conferido"); } else { s+=5; why.push("já tem site"); }
   if(b.nota>=4.5){ s+=15; why.push("nota "+b.nota); } else if(b.nota>=4){ s+=10; why.push("nota "+b.nota); }
   if(b.avaliacoes>=100) s+=15; else if(b.avaliacoes>=30) s+=10; else if(b.avaliacoes>=5) s+=5;
   if(b.avaliacoes>=5) why.push(b.avaliacoes+" avaliações");
@@ -393,7 +406,7 @@ function painelHtml(){
 
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
-  const list = shown(), pend = aConferir().length, pinos = noMapa(), pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, resto = results.length-list.length-comSite, cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
+  const list = shown(), pend = aConferir().length, pinos = noMapa(), pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, resto = results.length-list.length-comSite, cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
   return `<div class="ph"><h2>Buscar empresas</h2><p>Mostra só quem tem Instagram e não tem site, com ou sem WhatsApp. Cada empresa é conferida antes de aparecer.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
@@ -411,7 +424,7 @@ function buscarHtml(){
       <div class="sect">${run?"Buscando":j.stopped?"Busca parada":"Busca concluída"}<span>${esc(j.cat)} · ${esc(j.place)}</span></div>
       <div class="prog"><i style="width:${run?Math.min(95,Math.max(4,list.length/j.target*100)):100}%"></i></div>
       <div class="steps">${step(0,"Procurar na web")}${step(1,"Salvar as novas")}${step(2,checking?`Conferir site e Instagram (${checking.done}/${checking.total})`:"Conferir site e Instagram")}${step(3,"Pronto")}</div>
-      <div class="stats">${stat(list.length,"Prontas",1)}${stat(comSite,"Têm site")}${stat(resto,run?"Conferindo":"Escondidas")}</div>
+      <div class="stats">${stat(list.length,"Prontas",1)}${stat(comSite-soPag,"Têm site")}${soPag?stat(soPag,"Só página de pedidos"):""}${stat(resto,run?"Conferindo":"Escondidas")}</div>
       ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
       ${!run&&results.length&&list.length<j.target&&!j.stopped&&!errMsg?`<p class="note">${list.length?"Não achei mais empresas com Instagram e sem site aqui.":"Nenhuma empresa com Instagram e sem site confirmada aqui."} Tente outro bairro ou um ramo parecido.</p>`:""}
       ${run?`<p class="note">Cada empresa passa por duas pesquisas, com 11 buscas no mínimo. Pode levar vários minutos. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
@@ -430,22 +443,23 @@ function buscarHtml(){
 function filtered(){
   const q = norm2(ui.q), s = ui.fSt;
   return all().filter(([k,v])=>{ const b=v.biz;
-    return alvo(b) && (!ui.grupo||v.grupo===ui.grupo) && (!q||norm2(b.nome+" "+b.endereco).includes(q)) && (!s||v.status===s);
+    return naAba(b) && (!ui.grupo||v.grupo===ui.grupo) && (!q||norm2(b.nome+" "+b.endereco).includes(q)) && (!s||v.status===s);
   }).sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s);
 }
 const opt = (v,l,cur) => `<option value="${esc(v)}" ${v===(cur||"")?"selected":""}>${esc(l)}</option>`;
 function empresasHtml(){
-  const t = all(), a = t.filter(([,v])=>alvo(v.biz)), f = filtered(), groups = {}; [...sel].forEach(k=>{ if(!saved[k]||!alvo(saved[k].biz)) sel.delete(k); }); a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
-  const pend = t.filter(([,v])=>pendente(v.biz)).length, fora = t.length-a.length;
-  if(ui.grupo && !groups[ui.grupo] && a.length){ ui.grupo = ""; return empresasHtml(); }
+  const t = all(), nSem = t.filter(([,v])=>alvo(v.biz)).length, nPag = t.filter(([,v])=>soPagina(v.biz)).length, pag = ui.aba==="pag", a = t.filter(([,v])=>naAba(v.biz)), f = filtered(), groups = {}; [...sel].forEach(k=>{ if(!saved[k]||!naAba(saved[k].biz)) sel.delete(k); }); a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
+  const pend = t.filter(([,v])=>pendente(v.biz)).length, fora = t.length-nSem-nPag;
+  if(ui.grupo && !groups[ui.grupo]){ ui.grupo = ""; return empresasHtml(); }
   if(!t.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
-  return `<div class="ph"><h2>Empresas</h2><p>${a.length} com Instagram e sem site, da maior para a menor oportunidade.${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
+  return `<div class="ph"><h2>Empresas</h2><p>${pag?"Têm página de pedidos ou de agendamento, mas não um site próprio.":"Com Instagram e sem site, da maior para a menor oportunidade."}${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
+    <div class="seg" role="group" aria-label="Grupo de lojas"><button data-aba="sem" aria-pressed="${!pag}">Sem site (${nSem})</button><button data-aba="pag" aria-pressed="${pag}">Página de pedidos (${nPag})</button></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
       <div class="f3"><select id="fSt" aria-label="Etapa">${opt("","Etapa",ui.fSt)+Object.entries(STATUS).map(([s,l])=>opt(s,l,ui.fSt)).join("")}</select></div></div>
     ${checkingHtml()}${bulk?`<div class="busy" role="status"><div class="spin"></div><span>Pesquisando ${bulk.done+1} de ${bulk.total}</span><button class="btn sm" id="bulkStop" style="margin-left:auto">Parar</button></div>`:""}
     <div class="row"><button class="btn sm" id="selAll">${f.length&&f.every(([k])=>sel.has(k))?"Limpar seleção":"Selecionar "+f.length}</button><button class="btn sm" id="csv">Exportar planilha</button>${pend&&!checking&&!(job&&job.step<3)?`<button class="btn sm" id="recheck">Conferir ${pend} sem certeza</button>`:""}</div>
-    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":"Nenhuma empresa com Instagram e sem site confirmada ainda."}</div>`}
+    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":pag?"Nenhuma loja só com página de pedidos ainda.":"Nenhuma empresa com Instagram e sem site confirmada ainda."}</div>`}
     ${sel.size?`<div class="actbar"><b>${sel.size} ${sel.size===1?"selecionada":"selecionadas"}</b><button class="btn main sm" id="toCamp">Pôr em campanha</button><button class="btn sm" id="bulk" ${bulk?"disabled":""}>Pesquisar e escrever</button></div>`:""}`;
 }
 
@@ -644,13 +658,13 @@ function openSheet(k){
       <dt>Endereço</dt><dd>${esc(b.endereco)||"—"}</dd>
       <dt>Telefone</dt><dd>${esc(b.telefone)||"não encontrado"}</dd>
       <dt>WhatsApp</dt><dd>${waOf(b)?esc(fmtBR(waOf(b).n)):"não encontrado"}</dd>
-      <dt>Site</dt><dd>${hasSite(b)?`<a href="${esc(cleanSite(b.site))}" target="_blank" rel="noopener">${esc(cleanSite(b.site))}</a>`:siteState(b)==="sem"?"Procurei e não achei site ("+esc(b.semSiteEm)+")":"Ainda não confirmado"}</dd>
+      <dt>${soPagina(b)?"Página de "+pagTipo(b):"Site"}</dt><dd>${hasSite(b)?`<a href="${esc(cleanSite(b.site))}" target="_blank" rel="noopener">${esc(cleanSite(b.site))}</a>`:siteState(b)==="sem"?"Procurei e não achei site ("+esc(b.semSiteEm)+")":"Ainda não confirmado"}</dd>
       <dt>Situação</dt><dd>Funcionando${b.evidencia?": "+esc(b.evidencia):""}${httpsOnly(b.fonte)?` <a href="${esc(b.fonte)}" target="_blank" rel="noopener">ver fonte</a>`:""}</dd>
       <dt>Nota</dt><dd>${b.nota?esc(b.nota)+(b.avaliacoes?" ("+esc(b.avaliacoes)+" avaliações)":""):"—"}</dd>
       <dt>Redes</dt><dd>${socialsOf(b).length?socialsHtml(b):"nenhuma encontrada"}${r?.atividadeRedes?`<div class="note" style="margin-top:6px">${esc(r.atividadeRedes)}</div>`:""}</dd>
     </dl>
     <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}${bl?"":igBtn(k,v,"btn main sm")}</div>
-    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}${hasSite(b)?"":`<button class="btn sm" id="achei">Achei um site</button>`}</div>
+    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}${hasSite(b)&&!soPagina(b)?"":`<button class="btn sm" id="achei">Achei um site</button>`}</div>
     <div class="hidden" id="acheiBox"><div class="field"><label for="acheiUrl">Endereço do site</label><input class="plain" type="text" id="acheiUrl" inputmode="url" placeholder="Ex.: www.loja.com.br"></div><button class="btn main sm" id="acheiOk">Salvar e tirar da lista</button></div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
@@ -761,7 +775,7 @@ addEventListener("hashchange", ()=>go(location.hash.slice(1), true));
 const ACT = {
   help:()=>openHelp(),
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
-  verGrupo:()=>{ Object.assign(ui,{grupo:job.novas?job.grupo:"",q:"",fSt:""}); go("empresas"); },
+  verGrupo:()=>{ Object.assign(ui,{aba:"sem",grupo:job.novas?job.grupo:"",q:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
   recheckMapa:()=>checkSites(aConferir()),
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(pendente)),
@@ -773,7 +787,7 @@ $("#screen").addEventListener("click", e=>{
   const b = e.target.closest("button,.card"); if(!b || b.disabled) return;
   if(ACT[b.id]) return ACT[b.id]();
   const d = b.dataset;
-  if(d.go) go(d.go); else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); draw(); } else if(d.k){ if(e.target.closest("[data-m3]")) tresD = d.k; openCard(d.k); }
+  if(d.go) go(d.go); else if(d.aba){ ui.aba=d.aba; ui.grupo=""; sel.clear(); persist(); draw(); } else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); draw(); } else if(d.k){ if(e.target.closest("[data-m3]")) tresD = d.k; openCard(d.k); }
 });
 $("#screen").addEventListener("input", e=>{
   const id = e.target.id;
@@ -801,7 +815,7 @@ $("#screen").addEventListener("dragstart", e=>{ const c=e.target.closest?.("[dat
 $("#screen").addEventListener("dragover", e=>{ const l=e.target.closest("[data-lane]"); document.querySelectorAll(".lane.over").forEach(x=>x!==l&&x.classList.remove("over")); if(dragK&&l){ e.preventDefault(); l.classList.add("over"); } });
 $("#screen").addEventListener("drop", e=>{ const l=e.target.closest("[data-lane]"); if(dragK&&l){ e.preventDefault(); setStatus(dragK,l.dataset.lane); } dragK=null; draw(); });
 $("#screen").addEventListener("dragend", ()=>{ dragK=null; document.querySelectorAll(".lane.over").forEach(x=>x.classList.remove("over")); });
-addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().filter(([,v])=>alvo(v.biz)).map(([,v])=>({Empresa:v.biz.nome,Oportunidade:scoreOf(v.biz).s,Etapa:STATUS[v.status],Site:hasSite(v.biz)?cleanSite(v.biz.site):siteState(v.biz)==="sem"?"Sem site":"A conferir",Telefone:v.biz.telefone,WhatsApp:waOf(v.biz)?fmtBR(waOf(v.biz).n):"",Cidade:placeOf(v.biz)}))));
+addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().filter(([,v])=>naAba(v.biz)).map(([,v])=>({Empresa:v.biz.nome,Oportunidade:scoreOf(v.biz).s,Etapa:STATUS[v.status],Site:hasSite(v.biz)?cleanSite(v.biz.site):siteState(v.biz)==="sem"?"Sem site":"A conferir",Telefone:v.biz.telefone,WhatsApp:waOf(v.biz)?fmtBR(waOf(v.biz).n):"",Cidade:placeOf(v.biz)}))));
 
 // limpa números e redes antigos sem fonte (roda depois de todas as definições)
 { const c = limpaCidade(ui.city,ui.uf), a = ui.city+", "+ui.uf; if(c!==ui.city){ ui.last = (ui.last||"").replace(a,c+", "+ui.uf); ui.grupo = (ui.grupo||"").replace(a,c+", "+ui.uf); ui.city = c; } }
