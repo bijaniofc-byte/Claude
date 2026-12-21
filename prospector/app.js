@@ -89,6 +89,12 @@ const alvo = b => siteState(b)==="sem" && !!waOf(b);
 // ainda pode virar alvo: falta conferir o site ou procurar o WhatsApp
 const pendente = b => !alvo(b) && !hasSite(b) && !(b.semWaEm && !waOf(b));
 const shown = () => results.filter(alvo);
+// no mapa: as da busca atual e todas as prontas já salvas nesta cidade
+function noMapa(){
+  const cid = norm(ui.city+", "+ui.uf), l = shown(), tem = new Set(l.map(keyOf));
+  return l.concat(all().map(([,v])=>v.biz).filter(b=>alvo(b) && norm(b.cidade)===cid && !tem.has(keyOf(b))));
+}
+const aConferir = () => { const cid = norm(ui.city+", "+ui.uf); return all().map(([,v])=>v.biz).filter(b=>pendente(b) && norm(b.cidade)===cid); };
 const sortBySite = () => results.sort((a,b)=>SITE_ORDER[siteState(a)]-SITE_ORDER[siteState(b)]);
 function setWhats(b, numero, fonte){
   const c = cleanContact({whatsapp:numero, fonteContato:fonte}), v = saved[keyOf(b)];
@@ -349,7 +355,7 @@ function painelHtml(){
 
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
-  const list = shown(), pos = list.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, resto = results.length-list.length-comSite, cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
+  const list = shown(), pend = aConferir().length, pinos = noMapa(), pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, resto = results.length-list.length-comSite, cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
   return `<div class="ph"><h2>Buscar empresas</h2><p>Mostra só quem tem WhatsApp e não tem site. Cada empresa é conferida antes de aparecer.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
@@ -375,7 +381,8 @@ function buscarHtml(){
   </div>
   <div class="col">
     <div class="mapbox" id="mapbox"></div>
-    ${list.length?`<p class="note">O número no alfinete é a nota de oportunidade. ${aprox?`Alfinete vazado: sei o bairro, mas não o ponto exato (${aprox}). `:""}${semPos?`${semPos} sem local conhecido, só na lista.`:""}</p>`:""}
+    ${pend&&!run&&!checking?`<div class="row"><button class="btn ${pinos.length?"":"main "}sm" id="recheckMapa">Conferir ${pend} ${pend===1?"empresa salva":"empresas salvas"} aqui</button></div><p class="note">${pinos.length?"":"Ainda não há alfinete nesta cidade. "}Só viram alfinete as que têm WhatsApp e não têm site.</p>`:""}${!run?checkingHtml():""}
+    ${pinos.length?`<p class="note">Toque no alfinete para ver a loja em 3D. O número no alfinete é a nota de oportunidade. ${aprox?`Alfinete vazado: sei só a região, não o ponto exato (${aprox}). `:""}${semPos?`${semPos} sem local conhecido, só na lista.`:""}</p>`:""}
     <div class="row">${ui.city.trim()?`<a class="btn sm" id="gmReg" target="_blank" rel="noopener" href="${esc("https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(ui.cat+" em "+reg))}">Abrir a região no Google Maps</a>`:""}
     ${list.length?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver ${list.length>10?"10 primeiras":"todas"} no Google Maps</a>`:""}</div>
   </div></div>
@@ -477,7 +484,8 @@ function posOf(b){
   if(b.lat!=null && b.lon!=null) return {lat:b.lat, lon:b.lon};
   const m = /^(.*), ([A-Z]{2})$/.exec(b.cidade||""); if(!m) return null;
   const f = findBairro(m[2],m[1],b.bairro) || bairroNoTexto(m[2],m[1],b.endereco) || findBairro(m[2],m[1],b.regiao);
-  return f ? {...pontoEm(f, keyOf(b)), aprox:f.properties.n} : null;
+  if(f) return {...pontoEm(f, keyOf(b)), aprox:f.properties.n};
+  const c = findCity(m[2],m[1]); return c ? {...pontoEm(c, keyOf(b)), aprox:c.properties.name} : null;
 }
 const ufFeatures = uf => geo[uf] || [];
 const cityNames = uf => ufFeatures(uf).map(f=>f.properties.name).sort((a,b)=>a.localeCompare(b,"pt-BR"));
@@ -513,7 +521,7 @@ function drawMap(){
     const dl = $("#bairros"); if(dl) dl.innerHTML = lista.map(f=>f.properties.n).sort((a,b)=>a.localeCompare(b,"pt-BR")).map(n=>`<option value="${esc(n)}">`).join("");
   } else { const dl = $("#bairros"); if(dl && !dl.children.length) dl.innerHTML = lista.map(f=>f.properties.n).sort((a,b)=>a.localeCompare(b,"pt-BR")).map(n=>`<option value="${esc(n)}">`).join(""); }
   pinLayer.clearLayers();
-  const pts = shown().map(b=>({b,p:posOf(b)})).filter(x=>x.p);
+  const pts = noMapa().map(b=>({b,p:posOf(b)})).filter(x=>x.p);
   pts.forEach(({b,p})=>L_.marker([p.lat,p.lon],{title:b.nome+(p.aprox?" (posição aproximada, "+p.aprox+")":""),alt:b.nome,zIndexOffset:scoreOf(b).s,icon:L_.divIcon({className:"",iconSize:[34,34],iconAnchor:[17,41],html:`<span class="pin ${p.aprox?"aprox":""}"><b>${scoreOf(b).s}</b></span>`})}).on("click",()=>{ tresD = keyOf(b); openCard(tresD); }).addTo(pinLayer));
   // antes dos resultados, um alfinete marca o lugar escolhido
   const area = alvoB || c;
@@ -705,6 +713,7 @@ const ACT = {
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
   verGrupo:()=>{ Object.assign(ui,{grupo:job.novas?job.grupo:"",q:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
+  recheckMapa:()=>checkSites(aConferir()),
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(pendente)),
   toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); },
   campDel:()=>{ const b=$("#campDel"); if(!b.dataset.ok){ b.dataset.ok=1; b.textContent="Toque de novo para excluir"; return; } all().forEach(([,v])=>{ if(v.camp===ui.camp) v.camp=""; }); camps=camps.filter(c=>c.id!==ui.camp); ui.camp=""; persist(); draw(); }
