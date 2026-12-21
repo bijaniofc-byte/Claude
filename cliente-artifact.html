@@ -105,12 +105,13 @@ footer{padding:30px 0 6px;color:var(--mut);font-size:13px}
 <script>
 "use strict";
 /* O link traz o nome da loja e o WhatsApp do Felipe: #l-nome-da-loja-w5519999999999 */
+const DEFAULT_NUM = "5521975719823";   // WhatsApp do Felipe, usado quando o link não traz número
 const SMALL = new Set(["de","da","do","das","dos","e","em","a","o"]);
 function parse(){
   const m = /^#?l-([a-z0-9-]*?)(?:-?w(\d{12,13}))?$/.exec(location.hash.toLowerCase());
-  if(!m) return {name:"", num:""};
+  if(!m) return {name:"", num:DEFAULT_NUM};
   const name = m[1].split("-").filter(Boolean).map((w,i)=>(i&&SMALL.has(w))?w:w[0].toUpperCase()+w.slice(1)).join(" ");
-  return {name, num:(m[2]&&m[2].startsWith("55"))?m[2]:""};
+  return {name, num:(m[2]&&m[2].startsWith("55"))?m[2]:DEFAULT_NUM};
 }
 function render(){
   const {name,num} = parse();

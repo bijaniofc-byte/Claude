@@ -203,7 +203,7 @@ const store = {
 let saved = store.get("pf_saved", {});
 let ui = store.get("pf_ui", {cat:CATS[0], city:""});
 const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
-let me = store.get("pf_me", "");
+let me = store.get("pf_me", "(21) 97571-9823");
 let mapMode = true, vb = {x:0,y:0,w:1000}, results = [], view = "search", busy = false, errMsg = "", sample = null, webOK = true;
 
 const digits = s => String(s||"").replace(/\D/g,"").replace(/^0+/,"");
