@@ -448,11 +448,9 @@ function buildMsg(r){
     .replaceAll('{aval}', aval).replaceAll('{site}', r.website||'').replaceAll('{endereco}', r.addr||'')
     .replaceAll('{oferta}', oferta).replaceAll('{voce_pl}', 'vocês');
 }
-function waNumber(r){
-  const norm = x => { let d=(x||'').replace(/\D/g,'').replace(/^0+/,''); return d ? (d.startsWith('55')&&d.length>=12 ? d : '55'+d) : ''; };
-  const w = norm(r.whatsapp); if(w) return {n:w, sure:true};
-  const p = norm(r.phone), l = p.replace(/^55/,'');
-  return (l.length===11 && l[2]==='9') ? {n:p, sure:false} : null;   // celular: provável WhatsApp
+function waNumber(r){   // só WhatsApp informado pela fonte; nunca deduzido do tipo de número
+  let d=(r.whatsapp||'').replace(/\D/g,'').replace(/^0+/,''); if(d.startsWith('55')&&d.length>=12) d=d.slice(2);
+  return (/^[1-9][1-9]/.test(d) && (d.length===11&&d[2]==='9' || d.length===10)) ? {n:'55'+d, sure:true} : null;
 }
 function waLink(r, msg){ const w = waNumber(r); return w ? `https://wa.me/${w.n}` + (msg?`?text=${encodeURIComponent(msg)}`:'') : ''; }
 function telLink(r){ const d=(r.phone||r.whatsapp||'').replace(/\D/g,''); return d ? 'tel:+'+(d.startsWith('55')?d:'55'+d) : ''; }
