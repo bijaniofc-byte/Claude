@@ -418,7 +418,7 @@ function render(fit){
     return `<div class="card" data-id="${esc(r.id)}">
       <h3>${esc(r.name)}</h3>
       <div class="meta">${r.rating?`⭐ ${r.rating} (${r.reviews||0}) · `:''}${esc(r.addr)||'sem endereço'} ${r.d!=null?'· '+fmtDist(r.d):''}</div>
-      ${hasSite(r)?'<span class="tag ok">tem site</span>':'<span class="tag hot">🔥 sem site</span>'}
+      ${hasSite(r)?'<span class="tag ok">tem site</span>':'<span class="tag hot">sem site no cadastro</span>'}
       ${contactTags(r)}
       ${socialLinks(r).map(x=>`<a class="tag ok" target="_blank" rel="noopener" href="${esc(x.u)}">${x.n}</a>`).join('')}
       ${st&&st!=='novo'?`<span class="tag st">${STATUS[st]}</span>`:''}
@@ -487,7 +487,7 @@ function openLead(id){
       <dt>Endereço</dt><dd>${esc(r.addr)||'—'}</dd>
       <dt>Telefone</dt><dd>${esc(r.phone)||'não encontrado'}</dd>
       <dt>WhatsApp</dt><dd>${waNumber(r)?esc('+'+waNumber(r).n)+(waNumber(r).sure?'':' (provável, é celular)'):'não encontrado'}</dd>
-      <dt>Site</dt><dd>${r.website?`<a href="${esc(r.website)}" target="_blank" rel="noopener">${esc(r.website)}</a>`:'<b style="color:var(--pri)">Não tem site → oportunidade!</b>'}</dd>
+      <dt>Site</dt><dd>${r.website?`<a href="${esc(r.website)}" target="_blank" rel="noopener">${esc(r.website)}</a>`:'<b style="color:var(--pri)">Nenhum site no cadastro.</b> <a target="_blank" rel="noopener" href="https://www.google.com/search?q=${q}+site+oficial">Confirme no Google</a> antes de enviar a mensagem.'}</dd>
       <dt>Nota</dt><dd>${r.rating?`⭐ ${r.rating} (${r.reviews} avaliações)`:'—'}</dd>
       <dt>Redes</dt><dd>${socialLinks(r).length?socialLinks(r).map(x=>`<a target="_blank" rel="noopener" href="${esc(x.u)}">${x.n}</a>`).join(' · '):'nenhuma cadastrada'}</dd>
       <dt>Horário</dt><dd>${esc(r.hours)||'—'}</dd>
