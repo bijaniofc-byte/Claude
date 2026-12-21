@@ -366,7 +366,7 @@ async function searchOSM(c, radius){
     const t=e.tags, lat=e.lat??e.center?.lat, lon=e.lon??e.center?.lon;
     const addr=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
     return {id:'o_'+e.type[0]+e.id, name:t.name, addr, lat, lon, rating:null, reviews:null,
-      website:t.website||t['contact:website']||t['contact:facebook']||'', phone:t.phone||t['contact:phone']||t['contact:mobile']||'', whatsapp:t['contact:whatsapp']||'',
+      website:t.website||t['contact:website']||t['contact:facebook']||'', phone:t.phone||t['contact:phone']||t['contact:mobile']||'', whatsapp:t['contact:whatsapp']||'', socials:{instagram:t['contact:instagram']||t.instagram, facebook:t['contact:facebook']||t.facebook, tiktok:t['contact:tiktok'], youtube:t['contact:youtube']},
       maps:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.name+' '+(addr||lat+','+lon))}`,
       type:'', hours:t.opening_hours||'', src:'OpenStreetMap', insta:t['contact:instagram']||''};
   });
@@ -420,6 +420,7 @@ function render(fit){
       <div class="meta">${r.rating?`⭐ ${r.rating} (${r.reviews||0}) · `:''}${esc(r.addr)||'sem endereço'} ${r.d!=null?'· '+fmtDist(r.d):''}</div>
       ${hasSite(r)?'<span class="tag ok">tem site</span>':'<span class="tag hot">🔥 sem site</span>'}
       ${contactTags(r)}
+      ${socialLinks(r).map(x=>`<a class="tag ok" target="_blank" rel="noopener" href="${esc(x.u)}">${x.n}</a>`).join('')}
       ${st&&st!=='novo'?`<span class="tag st">${STATUS[st]}</span>`:''}
     </div>`;
   }).join('') || '<div class="empty">Nada para mostrar com esse filtro.</div>';
@@ -454,6 +455,16 @@ function waNumber(r){   // só WhatsApp informado pela fonte; nunca deduzido do 
 }
 function waLink(r, msg){ const w = waNumber(r); return w ? `https://wa.me/${w.n}` + (msg?`?text=${encodeURIComponent(msg)}`:'') : ''; }
 function telLink(r){ const d=(r.phone||r.whatsapp||'').replace(/\D/g,''); return d ? 'tel:+'+(d.startsWith('55')?d:'55'+d) : ''; }
+function socialLinks(r){
+  const S = [['Instagram','instagram','https://www.instagram.com/',/instagram\.com/],['Facebook','facebook','https://www.facebook.com/',/facebook\.com|fb\.com/],['TikTok','tiktok','https://www.tiktok.com/@',/tiktok\.com/],['YouTube','youtube','https://www.youtube.com/@',/youtube\.com|youtu\.be/]];
+  const out = [];
+  S.forEach(([n,k,base,host])=>{
+    let v = String((r.socials||{})[k]||'').trim(); if(!v) return;
+    if(/^https?:\/\//i.test(v)){ if(!host.test(v)) return; } else v = base + v.replace(/^@/,'');
+    out.push({n, u:v});
+  });
+  return out;
+}
 function contactTags(r){
   const w = waNumber(r), out = [];
   if(r.phone) out.push(`<a class="tag" href="${esc(telLink(r))}">📞 ${esc(r.phone)}</a>`);
@@ -478,6 +489,7 @@ function openLead(id){
       <dt>WhatsApp</dt><dd>${waNumber(r)?esc('+'+waNumber(r).n)+(waNumber(r).sure?'':' (provável, é celular)'):'não encontrado'}</dd>
       <dt>Site</dt><dd>${r.website?`<a href="${esc(r.website)}" target="_blank" rel="noopener">${esc(r.website)}</a>`:'<b style="color:var(--pri)">Não tem site → oportunidade!</b>'}</dd>
       <dt>Nota</dt><dd>${r.rating?`⭐ ${r.rating} (${r.reviews} avaliações)`:'—'}</dd>
+      <dt>Redes</dt><dd>${socialLinks(r).length?socialLinks(r).map(x=>`<a target="_blank" rel="noopener" href="${esc(x.u)}">${x.n}</a>`).join(' · '):'nenhuma cadastrada'}</dd>
       <dt>Horário</dt><dd>${esc(r.hours)||'—'}</dd>
       ${r.about?`<dt>Resumo</dt><dd>${esc(r.about)}</dd>`:''}
       ${r.price?`<dt>Preço</dt><dd>${esc(r.price)}</dd>`:''}
