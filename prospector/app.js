@@ -127,10 +127,25 @@ function explain(e){
 }
 
 const norm = s => String(s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]/g,"");
+// "Niterói Rio de Janeiro" e "Niterói - RJ" viram "Niterói"
+const ESTADOS = {AC:"acre",AL:"alagoas",AP:"amapa",AM:"amazonas",BA:"bahia",CE:"ceara",DF:"distrito federal",ES:"espirito santo",GO:"goias",MA:"maranhao",MT:"mato grosso",MS:"mato grosso do sul",MG:"minas gerais",PA:"para",PB:"paraiba",PR:"parana",PE:"pernambuco",PI:"piaui",RJ:"rio de janeiro",RN:"rio grande do norte",RS:"rio grande do sul",RO:"rondonia",RR:"roraima",SC:"santa catarina",SP:"sao paulo",SE:"sergipe",TO:"tocantins"};
+function limpaCidade(c, uf){
+  c = String(c||"").trim().replace(/[\s,\-\/]+$/,"").replace(new RegExp("[\\s,\\-\\/]+"+uf+"$","i"),"");
+  const e = ESTADOS[uf], n = norm2(c);
+  if(e && n.length>e.length && n.endsWith(" "+e)) c = c.slice(0,c.length-e.length).replace(/[\s,\-\/]+$/,"");
+  return c;
+}
+// conserta a cidade das empresas já salvas; sem cidade, usa a que está escrita no endereço
+function arrumaCidade(v){
+  const b = v?.biz; if(!b) return v; const m = /^(.*), ([A-Z]{2})$/.exec(b.cidade||"");
+  if(m){ const c = limpaCidade(m[1],m[2])+", "+m[2]; if(c!==b.cidade){ if(v.grupo) v.grupo = v.grupo.replace(b.cidade,c); b.cidade = c; } }
+  else if(!b.cidade){ const e = /([A-Za-zÀ-ÿ'’ ]{3,}?)\s*[-\/,]\s*([A-Z]{2})\b(?!.*[-\/,]\s*[A-Z]{2}\b)/.exec(b.endereco||""); if(e && ESTADOS[e[2]]) b.cidade = e[1].trim()+", "+e[2]; }
+  return v;
+}
 async function search(){
   if(job && job.step<3) return;
   if(!ui.city.trim()){ errMsg="Digite a cidade."; return draw(); }
-  ui.city = findCity(ui.uf,ui.city)?.properties.name || ui.city.trim();
+  ui.city = limpaCidade(ui.city,ui.uf); ui.city = findCity(ui.uf,ui.city)?.properties.name || ui.city.trim();
   const cidade = ui.city+", "+ui.uf;
   const j = job = {cat:ui.cat, uf:ui.uf, city:ui.city, cidade, bairro:ui.bairro.trim(), place:(ui.bairro.trim()?ui.bairro.trim()+", ":"")+cidade, target:+ui.qtd, novas:0, rep:0, step:0};
   j.grupo = j.cat+" em "+j.place; const run = ++runId;
@@ -717,6 +732,7 @@ $("#screen").addEventListener("keydown", e=>{ if(e.key!=="Enter") return; if(e.t
 // leva o mapa ao lugar digitado sem redesenhar o formulário
 let lastCity = norm(ui.city);
 function moveMap(id){
+  if(id==="city"){ const c = limpaCidade(ui.city,ui.uf); if(c!==ui.city.trim()){ ui.city = c; $("#city").value = c; persist(); } }
   if(id==="city" && norm(ui.city)!==lastCity){ lastCity = norm(ui.city); if(ui.bairro){ ui.bairro=""; $("#bairro").value=""; persist(); } }
   const a = $("#gmReg"); if(a) a.href = "https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+ui.city.trim()+", "+ui.uf);
   if(!(job && job.step<3) && results.length){ results = []; job = null; draw(); } else drawMap();
@@ -729,6 +745,8 @@ $("#screen").addEventListener("dragend", ()=>{ dragK=null; document.querySelecto
 addEventListener("claude:export", e=>e.detail.setRows("#screen .list", all().filter(([,v])=>alvo(v.biz)).map(([,v])=>({Empresa:v.biz.nome,Oportunidade:scoreOf(v.biz).s,Etapa:STATUS[v.status],Site:hasSite(v.biz)?cleanSite(v.biz.site):siteState(v.biz)==="sem"?"Sem site":"A conferir",Telefone:v.biz.telefone,WhatsApp:waOf(v.biz)?fmtBR(waOf(v.biz).n):"",Cidade:placeOf(v.biz)}))));
 
 // limpa números e redes antigos sem fonte (roda depois de todas as definições)
+{ const c = limpaCidade(ui.city,ui.uf), a = ui.city+", "+ui.uf; if(c!==ui.city){ ui.last = (ui.last||"").replace(a,c+", "+ui.uf); ui.grupo = (ui.grupo||"").replace(a,c+", "+ui.uf); ui.city = c; } }
+try{ Object.values(saved).forEach(arrumaCidade); }catch(e){ console.error(e); }
 try{ Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); if(v){ delete v.loading; if(!STATUS[v.status]) v.status="novo"; if(["contatado","followup"].includes(v.status)&&!v.contEm) v.contEm=hoje(); } if(v?.biz){ v.biz.site = cleanSite(v.biz.site); if(!v.biz.site && cleanSite(v.r?.site)) setSite(v.biz, cleanSite(v.r.site)); } }); }catch(e){ console.error(e); }
 results = ui.last ? all().filter(([,v])=>v.grupo===ui.last).map(([,v])=>v.biz) : []; sortBySite();
 startSync(); persist(); go(location.hash.slice(1) || (all().length?"painel":"buscar"), true);

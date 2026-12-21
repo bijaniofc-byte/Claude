@@ -18,8 +18,8 @@ const localGet = k => k===META ? {camps, me, last:ui.last||""} : saved[k] && pla
 // troca o conteúdo mantendo o mesmo objeto, porque telas e pesquisas em andamento apontam para ele
 function into(dst, src){ Object.keys(dst).forEach(k=>{ if(!(k in src)) delete dst[k]; }); return Object.assign(dst, src); }
 function localSet(k, v){
-  if(k===META){ camps = v.camps||[]; me = v.me||""; ui.last = v.last||""; return; }
-  const cur = saved[k]; if(!cur){ saved[k] = v; return; }
+  if(k===META){ camps = v.camps||[]; me = v.me||""; ui.last = v.last||""; const g = /^(.*), ([A-Z]{2})$/.exec(ui.last); if(g) ui.last = limpaCidade(g[1],g[2])+", "+g[2]; return; }
+  arrumaCidade(v); const cur = saved[k]; if(!cur){ saved[k] = v; return; }
   const {loading, err, biz} = cur; into(cur, v); if(biz && v.biz) cur.biz = into(biz, v.biz);
   if(loading) cur.loading = loading; if(err) cur.err = err;
 }
