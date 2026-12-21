@@ -187,10 +187,14 @@ input.plain[type=text]{padding-left:14px}
 .leaflet-bar a{background:var(--ink-2)!important;color:var(--txt)!important;border-color:var(--line-2)!important}
 .leaflet-control-attribution{background:rgba(14,18,16,.75)!important;color:var(--mut)!important}
 .leaflet-control-attribution a{color:var(--mut)!important}
-.pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);font:700 12px var(--body);border:2px solid var(--ink);box-shadow:0 3px 8px rgba(0,0,0,.5);color:#14110a;background:var(--brass)}
+.pin{display:grid;place-items:center;width:34px;height:34px;border-radius:50% 50% 50% 4px;transform:rotate(-45deg);font:700 12px var(--body);border:2px solid var(--ink);box-shadow:0 3px 8px rgba(0,0,0,.5);color:#14110a;background:var(--pc)}
 .pin b{transform:rotate(45deg)}
-.pin.tem{background:var(--mint)}.pin.ver{background:#90a197}
-.pin.aprox{background:var(--ink-2);border-color:var(--brass);color:var(--brass)}
+.pin,.leg i{--pc:var(--brass)}.pin.tem,.leg .tem{--pc:#5fa8e0}.pin.ver,.leg .ver{--pc:#a9b8af}.pin.pag,.leg .pag{--pc:#e88f6a}
+.pin.aprox{background:var(--ink-2);border-color:var(--pc);color:var(--pc)}
+.leg{display:flex;flex-wrap:wrap;gap:8px}
+.leg button{display:flex;align-items:center;gap:7px;min-height:40px;padding:8px 12px;border-radius:10px;background:var(--ink-2);border:1px solid var(--line-2);color:var(--txt,#e9efe9);font-weight:600;font-size:13px}
+.leg button[aria-pressed=false]{opacity:.5;text-decoration:line-through}
+.leg i{width:11px;height:11px;border-radius:50%;background:var(--pc)}
 .pin.lugar{background:var(--mint)}
 .pin.lugar b{width:11px;height:11px;border-radius:50%;background:var(--ink)}
 .mlabel{white-space:nowrap;font:600 11px var(--body);color:#7d9287;text-shadow:0 0 3px #0b100e,0 0 3px #0b100e;transform:translate(-50%,-50%);width:max-content;pointer-events:none}
