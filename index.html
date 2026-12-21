@@ -366,7 +366,7 @@ async function searchOSM(c, radius){
     const t=e.tags, lat=e.lat??e.center?.lat, lon=e.lon??e.center?.lon;
     const addr=[t['addr:street'],t['addr:housenumber'],t['addr:suburb'],t['addr:city']].filter(Boolean).join(', ');
     return {id:'o_'+e.type[0]+e.id, name:t.name, addr, lat, lon, rating:null, reviews:null,
-      website:t.website||t['contact:website']||t['contact:facebook']||'', phone:t.phone||t['contact:phone']||t['contact:mobile']||'',
+      website:t.website||t['contact:website']||t['contact:facebook']||'', phone:t.phone||t['contact:phone']||t['contact:mobile']||'', whatsapp:t['contact:whatsapp']||'',
       maps:`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.name+' '+(addr||lat+','+lon))}`,
       type:'', hours:t.opening_hours||'', src:'OpenStreetMap', insta:t['contact:instagram']||''};
   });
@@ -419,13 +419,13 @@ function render(fit){
       <h3>${esc(r.name)}</h3>
       <div class="meta">${r.rating?`⭐ ${r.rating} (${r.reviews||0}) · `:''}${esc(r.addr)||'sem endereço'} ${r.d!=null?'· '+fmtDist(r.d):''}</div>
       ${hasSite(r)?'<span class="tag ok">tem site</span>':'<span class="tag hot">🔥 sem site</span>'}
-      ${r.phone?'<span class="tag">📞 '+esc(r.phone)+'</span>':''}
+      ${contactTags(r)}
       ${st&&st!=='novo'?`<span class="tag st">${STATUS[st]}</span>`:''}
     </div>`;
   }).join('') || '<div class="empty">Nada para mostrar com esse filtro.</div>';
   drawMap(list, fit);
 }
-$('#list').addEventListener('click', e=>{ const c=e.target.closest('.card'); if(c) openLead(c.dataset.id); });
+$('#list').addEventListener('click', e=>{ if(e.target.closest('a')) return; const c=e.target.closest('.card'); if(c) openLead(c.dataset.id); });
 $('#onlyNoSite').onchange = ()=>render(false);
 $('#sort').onchange = ()=>render(false);
 
@@ -448,10 +448,20 @@ function buildMsg(r){
     .replaceAll('{aval}', aval).replaceAll('{site}', r.website||'').replaceAll('{endereco}', r.addr||'')
     .replaceAll('{oferta}', oferta).replaceAll('{voce_pl}', 'vocês');
 }
-function waLink(r, msg){
-  let d = (r.phone||'').replace(/\D/g,''); if(!d) return '';
-  d = d.replace(/^0+/,''); if(!d.startsWith('55')) d='55'+d;
-  return `https://wa.me/${d}?text=${encodeURIComponent(msg)}`;
+function waNumber(r){
+  const norm = x => { let d=(x||'').replace(/\D/g,'').replace(/^0+/,''); return d ? (d.startsWith('55')&&d.length>=12 ? d : '55'+d) : ''; };
+  const w = norm(r.whatsapp); if(w) return {n:w, sure:true};
+  const p = norm(r.phone), l = p.replace(/^55/,'');
+  return (l.length===11 && l[2]==='9') ? {n:p, sure:false} : null;   // celular: provável WhatsApp
+}
+function waLink(r, msg){ const w = waNumber(r); return w ? `https://wa.me/${w.n}` + (msg?`?text=${encodeURIComponent(msg)}`:'') : ''; }
+function telLink(r){ const d=(r.phone||r.whatsapp||'').replace(/\D/g,''); return d ? 'tel:+'+(d.startsWith('55')?d:'55'+d) : ''; }
+function contactTags(r){
+  const w = waNumber(r), out = [];
+  if(r.phone) out.push(`<a class="tag" href="${esc(telLink(r))}">📞 ${esc(r.phone)}</a>`);
+  if(w) out.push(`<a class="tag hot" target="_blank" rel="noopener" href="${esc(waLink(r))}">💬 WhatsApp${w.sure?'':' (provável)'}</a>`);
+  if(!out.length) out.push('<span class="tag">sem telefone público</span>');
+  return out.join('');
 }
 function openLead(id){
   const r = results.find(x=>x.id===id); if(!r) return;
@@ -466,7 +476,8 @@ function openLead(id){
     <h4>Informações da empresa</h4>
     <dl class="kv">
       <dt>Endereço</dt><dd>${esc(r.addr)||'—'}</dd>
-      <dt>Telefone</dt><dd>${esc(r.phone)||'— (procure no Google Maps)'}</dd>
+      <dt>Telefone</dt><dd>${esc(r.phone)||'não encontrado'}</dd>
+      <dt>WhatsApp</dt><dd>${waNumber(r)?esc('+'+waNumber(r).n)+(waNumber(r).sure?'':' (provável, é celular)'):'não encontrado'}</dd>
       <dt>Site</dt><dd>${r.website?`<a href="${esc(r.website)}" target="_blank" rel="noopener">${esc(r.website)}</a>`:'<b style="color:var(--pri)">Não tem site → oportunidade!</b>'}</dd>
       <dt>Nota</dt><dd>${r.rating?`⭐ ${r.rating} (${r.reviews} avaliações)`:'—'}</dd>
       <dt>Horário</dt><dd>${esc(r.hours)||'—'}</dd>
@@ -486,7 +497,7 @@ function openLead(id){
     <textarea id="msg" rows="10">${esc(msg)}</textarea>
     <div class="acts">
       <button class="btn pri" id="mCopy">📋 Copiar mensagem</button>
-      ${r.phone?`<a class="btn" id="mWa" target="_blank" rel="noopener" href="${esc(waLink(r,msg))}">💬 Abrir no WhatsApp</a>`:''}
+      ${waNumber(r)?`<a class="btn" id="mWa" target="_blank" rel="noopener" href="${esc(waLink(r,msg))}">💬 Abrir no WhatsApp</a>`:''}
     </div>
     <h4>Acompanhamento</h4>
     <div class="row">
