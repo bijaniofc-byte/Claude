@@ -190,7 +190,8 @@ async function rodaFila(so){
   const l = faltam().map(b=>({b, h:hash(keyOf(b))})).filter(x=>!ja.has(x.h)).slice(0,NA_FILA), ass = l.map(x=>x.h).join(); if(!l.length && !baseLigada() || ass===filaAss) return;
   const k = ui.base||"", grupo = ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+ui.city+", "+ui.uf, t = agora.toString(36);
   for(let i=0;i*LOTE<l.length;i++) await col.doc("q"+t+String(i).padStart(2,"0")).set({o:i, k, grupo, l:l.slice(i*LOTE,(i+1)*LOTE).map(({b,h})=>{ const c = JSON.parse(JSON.stringify(b)); delete c._c; return {h, b:c}; })});
-  for(const d of resto) if(!pegos.includes(d) && (l.length || d.k===k)) await col.doc(d.id).delete();
+  // lê de novo antes de apagar: a tarefa pode ter pegado o lote enquanto os novos eram gravados
+  for(const d of resto) if(!pegos.includes(d) && (l.length || d.k===k)){ const a = await col.doc(d.id).get(), v = a.exists && a.data(); if(v && !v.r && !(v.pego && Date.now()-Date.parse(v.pego)<PEGO)) await col.doc(d.id).delete(); }
   filaAss = ass;
 }
 setInterval(()=>{ if(!document.hidden && (checking || filaAss)) fila(); }, 5*6e4);
@@ -345,19 +346,19 @@ async function checkOne(s, b, run){
   const p1 = `Descubra se esta empresa tem SITE, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP e o TELEFONE. O erro mais grave é dizer que não tem site quando tem. Use todo o tempo que precisar e não pare na primeira busca vazia.
 ${fichaDe(b)}
 Faça pelo menos 6 buscas na web DIFERENTES, uma de cada tipo:
-1. nome e cidade; 2. nome junto e sem espaços com ".com.br" e "site oficial"; 3. nome com "cardápio", "pedir online", "agendar" ou "planos", conforme o ramo; 4. o telefone ou WhatsApp; 5. o @ do Instagram ou a página do Facebook, vendo o link que aparece na bio; 6. nome com a rua ou o bairro em guias, no Google Maps e em notícias, que costumam citar o site.
-Tente também o nome sem acento, abreviado, sem palavras como "academia" ou "pizzaria", o nome antigo e a razão social. Se for rede ou franquia, procure o site da rede. Se algum resultado citar um endereço de site, faça outra busca por ele.
+1. nome, bairro, cidade e "cardápio online pedir", "agendar horário online" ou "site planos preços", conforme o ramo, escrito como uma pessoa escreveria, sem aspas; 2. nome, cidade e "instagram site telefone"; 3. nome com "site oficial"; 4. o telefone ou WhatsApp; 5. o @ do Instagram ou a página do Facebook, vendo o link que aparece na bio; 6. nome com a rua ou o bairro em guias, no Google Maps e em notícias, que costumam citar o site.
+Tente também o nome sem acento, abreviado, sem palavras como "academia" ou "pizzaria", o nome antigo e a razão social. Se for rede ou franquia, procure o site da rede. Leia o TEXTO dos resultados, não só os links: a bio do Instagram ("pedidos no link", "peça pelo site") e o campo "site" de guias e listas de empresas costumam citar o endereço. Endereço citado num guia com o mesmo telefone, rua ou bairro vale como prova. Se algum resultado citar um endereço de site, faça outra busca por ele.
 ${CONTA_SITE}
 Instagram: informe só o perfil oficial desta empresa; se puder ser de outra, deixe vazio. WhatsApp: só se a página disser que o número é WhatsApp desta empresa; ser celular não basta.
 Endereço: se não foi informado com rua e número, informe o completo que você viu em uma fonte. Situação: "aberta" se há sinal recente de funcionamento, "fechada" só se uma fonte disser que fechou de vez, senão "nao_sei".
 Responda SOMENTE com um objeto JSON: {"situacao":"aberta", "fechada" ou "nao_sei","endereco":"rua, número, bairro, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","telefone":"telefone com DDD desta loja, ou vazio","fonteTelefone":"https:// da página onde viu, ou vazio","buscas":["cada busca que você fez"]}.
-Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida" se a bio tem um link de site ou de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
+Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida", nunca "nao_tem", se a bio fala em site ou link de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
   const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!a) throw new SyntaxError("resposta vazia");
   if(!leitura1(b, a)) return; const n1 = L(a.buscas,20);
   const p2 = `Outra pessoa pesquisou esta empresa e disse que ela NÃO tem site. Seu trabalho é provar que essa pessoa errou: ache o site.
 ${fichaDe(b)}
 Buscas já feitas, NÃO repita: ${n1.join("; ")}.
-Faça pelo menos 5 buscas novas. Imagine como o endereço do site se chamaria (nome junto, com a cidade, com o bairro, com o ramo, com "delivery" ou "oficial") e procure cada um. Procure também o nome junto com plataformas de cardápio, pedido ou agendamento, reportagens e vídeos que digam "pelo site", e o site da rede ou franquia, ou da marca antiga do mesmo dono no mesmo endereço.
+Faça pelo menos 5 buscas novas. Imagine como o endereço do site se chamaria (nome junto, com a cidade, com o bairro, com o ramo, com "delivery" ou "oficial") e procure cada um. Procure também o nome e a cidade com CADA plataforma, uma busca por plataforma, sem aspas: whatsmenu, anota.ai, ola.click, saipos, cardapioweb, menudino, goomer, pedircomida (comida) ou trinks, booksy, avec (beleza), e o usuário do Instagram com "cardápio" ou "agendar". Procure ainda reportagens e vídeos que digam "pelo site", e o site da rede ou franquia, ou da marca antiga do mesmo dono no mesmo endereço.
 ${CONTA_SITE}
 Responda SOMENTE com um objeto JSON: {"resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["cada busca nova que você fez"]}. Use "duvida" se achou uma pista de site que não conseguiu confirmar. Nunca invente endereço.`;
   const c = await s.json(p2, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!c) throw new SyntaxError("resposta vazia");
