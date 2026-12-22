@@ -26,8 +26,7 @@ const store = {
   set(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); return true; }catch(e){ return false; } }
 };
 let saved = store.get("pf_saved", {});
-let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", qtd:20, q:"", grupo:"", fSt:"", camp:"", aba:"sem"}, store.get("pf_ui", {}));
-if(ui.todas!==2){ ui.todas = 2; ui.qtd = 20; }   // o mapa mostra todas; qtd é quantas conferir por vez
+let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", q:"", grupo:"", fSt:"", camp:"", aba:"sem"}, store.get("pf_ui", {}));
 { const m = /^(.*?)[\s,\-\/]+([A-Z]{2})$/.exec(ui.city); if(m){ ui.city = m[1]; ui.uf = m[2]; } }   // formato antigo: "Campinas, SP"
 let camps = store.get("pf_camps", []);
 const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
@@ -98,11 +97,11 @@ const soPagina = b => !b.fechada && siteState(b)==="pag";
 // aba aberta em Empresas: "sem" (sem site) ou "pag" (só página de pedidos ou agendamento)
 const naAba = b => ui.aba==="pag" ? soPagina(b) : alvo(b);
 // ainda pode virar alvo: falta conferir o site ou procurar o Instagram
-const pendente = b => !b.fechada && !alvo(b) && !hasSite(b) && !(b.semIgEm && !igOf(b));
+const pendente = b => !b.fechada && !alvo(b) && !hasSite(b) && !b.confEm && !(b.semIgEm && !igOf(b));
 const shown = () => results.filter(alvo);
 // no mapa: todas as da busca atual e todas as salvas nesta cidade, com ou sem site; a cor diz a situação
-const COR = {sem:"Sem site", ver:"A conferir", pag:"Só página de pedidos", tem:"Tem site"};
-const corDe = b => alvo(b) ? "sem" : siteState(b)==="sem" ? "ver" : siteState(b);
+const COR = {sem:"Sem site", ver:"A conferir", duv:"Conferida, sem certeza", pag:"Só página de pedidos", tem:"Tem site"};
+const corDe = b => { const e = siteState(b); return alvo(b) ? "sem" : e==="sem" || e==="ver" && (b.confEm || b.semIgEm && !igOf(b)) ? "duv" : e; };
 function naCidade(){
   const cid = norm(ui.city+", "+ui.uf), l = results.slice(), tem = new Set(l.map(keyOf));
   return l.concat(all().map(([,v])=>v.biz).filter(b=>norm(b.cidade)===cid && !tem.has(keyOf(b)) && (!baseLigada() || doRamo(b)))).filter(b=>!b.fechada);
@@ -117,7 +116,8 @@ async function ligaBase(){
   const k = baseKey(), i = CATS.indexOf(ui.cat); ui.base = k; if(baseL.k===k) return;
   const l = await Base.carrega(ui.uf, findCity(ui.uf,ui.city)?.properties.name||ui.city.trim(), i, GROUPS.findIndex(g=>g[1].includes(ui.cat)));
   if(ui.base!==k) return;
-  const n = {k, l:l.filter(b=>!fechadas.has(keyOf(b))), tel:new Map(), ig:new Map(), nome:new Map()}, poe = (m,c,b) => { if(c) m.has(c) ? m.get(c).push(b) : m.set(c,[b]); };
+  leConf(k); l.forEach(aplicaConf);
+  const n = {k, l:l.filter(b=>!b.fechada && !fechadas.has(keyOf(b))), tel:new Map(), ig:new Map(), nome:new Map()}, poe = (m,c,b) => { if(c) m.has(c) ? m.get(c).push(b) : m.set(c,[b]); };
   n.l.forEach(b=>{ b._c = corDe(b); poe(n.tel,validBR(b.telefone),b); poe(n.ig,igOf(b),b); poe(n.nome,norm(nomeCurto(b)),b); });
   baseL = n; posVer++;
 }
@@ -135,8 +135,42 @@ function daBase(){
 // quem conferir primeiro: com Instagram, WhatsApp e telefone
 const pesoBase = b => (igOf(b)?8:0)+(waOf(b)?4:0)+(b.telefone?2:0)+(b.nivel===1?1:0);
 const melhoresBase = (l,n) => l.filter(b=>b._c==="ver").sort((a,b)=>pesoBase(b)-pesoBase(a)).slice(0,n);
-function guardaBase(b){ const k = keyOf(b); if(!b.base) return; if(b.fechada){ fechadas.add(k); store.set("pf_fechadas",[...fechadas].slice(-3000)); if(!saved[k]?.hist?.length) delete saved[k]; results = results.filter(x=>keyOf(x)!==k); return; }
-  delete b._c; if(!saved[k]) saved[k] = {biz:b, status:"novo", note:"", grupo:ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+b.cidade, em:new Date().toISOString()}; if(!results.some(x=>keyOf(x)===k)) results.push(saved[k].biz); }
+/* resultado da conferência das lojas que não viram contato: guardado em miúdo, para caber milhares.
+   Por busca (estado|cidade|ramo), 16 fatias; cada loja é código: "site", "!d|insta" sem certeza, "!i" sem Instagram, "!f" fechada */
+let conf = {k:"", m:{}}, confMuda = new Set(), confTimer = 0, confNuvem = "";
+const confCol = () => claude.use("db").then(db=>db.collection("data/users/"+syncUid+"/lists/conferidas"));
+function leConf(k){ if(conf.k!==k){ soltaConf(); conf = {k, m:store.get("pf_conf|"+k, {})}; confMuda = new Set(); confNuvem = ""; } }
+function aplicaConf(b){
+  const c = conf.m[hash(keyOf(b))]; if(!c || saved[keyOf(b)]) return; const [t,ig] = c.split("|");
+  b.confEm = "1"; if(ig) b.instagram = cleanNet(NETS[0], ig); if(t==="!f") b.fechada = "sim"; else if(t==="!i") b.semIgEm = "sim"; else if(t[0]!=="!") b.site = cleanSite("https://"+t);
+}
+// junta o que outro aparelho já conferiu
+async function puxaConf(){
+  const k = conf.k; if(!k || !cloud || confNuvem===k) return;
+  const col = await confCol(), l = await Promise.all([..."0123456789abcdef"].map(x=>col.doc(hash(k)+x).get())); if(conf.k!==k) return;
+  confNuvem = k; const antes = Object.keys(conf.m).length, nuvem = {}; l.forEach(d=>{ if(d.exists) Object.assign(nuvem, d.data().m); });
+  Object.keys(conf.m).forEach(h=>{ if(!(h in nuvem)) confMuda.add(h[0]); }); conf.m = {...nuvem, ...conf.m}; store.set("pf_conf|"+k, conf.m); if(confMuda.size) agendaConf();
+  if(Object.keys(conf.m).length!==antes && baseL.k===k){ baseL.l.forEach(b=>{ if(!b.confEm){ aplicaConf(b); b._c = corDe(b); } }); baseL.l = baseL.l.filter(b=>!b.fechada); }
+}
+function agendaConf(){ if(!confTimer) confTimer = setTimeout(soltaConf, 20000); }
+async function soltaConf(){
+  clearTimeout(confTimer); confTimer = 0; if(!cloud || !confMuda.size || confNuvem!==conf.k) return; const {k,m} = conf, f = [...confMuda]; confMuda = new Set();
+  try{ const col = await confCol(); for(const x of f) await col.doc(hash(k)+x).set({k, m:Object.fromEntries(Object.entries(m).filter(([h])=>h[0]===x))}); }
+  catch(e){ console.error("conferidas", e.code||e); if(conf.k===k){ f.forEach(x=>confMuda.add(x)); } }
+}
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden) soltaConf(); });
+// loja conferida: a que interessa vai para a base de contatos; as outras só trocam de cor
+function registra(b, onde){
+  const k = keyOf(b), t = saved[k]?.biz; if(!b.confEm) b.confEm = new Date().toLocaleDateString("pt-BR"); if(t && t!==b) t.confEm = b.confEm;
+  if(!b.base) return;
+  if(saved[k] || !b.fechada && (alvo(b) || soPagina(b))) return guardaBase(b, onde.grupo);
+  b._c = corDe(b); if(conf.k!==onde.k) return;
+  const h = hash(k), ig = igOf(b).replace(/^https:\/\/(www\.)?instagram\.com\/|\/$/g,"");
+  conf.m[h] = b.fechada ? "!f" : hasSite(b) ? cleanSite(b.site).replace(/^https?:\/\//,"").slice(0,90) : b.semIgEm && !ig ? "!i" : "!d"+(ig?"|"+ig:"");
+  if(b.fechada) baseL.l = baseL.l.filter(x=>x!==b); store.set("pf_conf|"+conf.k, conf.m); confMuda.add(h[0]); agendaConf();
+}
+function guardaBase(b, grupo){ const k = keyOf(b); if(!b.base) return; if(b.fechada){ fechadas.add(k); store.set("pf_fechadas",[...fechadas].slice(-3000)); if(!saved[k]?.hist?.length) delete saved[k]; results = results.filter(x=>keyOf(x)!==k); return; }
+  delete b._c; if(!saved[k]) saved[k] = {biz:b, status:"novo", note:"", grupo:grupo||ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+b.cidade, em:new Date().toISOString()}; if(!results.some(x=>keyOf(x)===k)) results.push(saved[k].biz); }
 const noMapa = () => naCidade().filter(b=>!(ui.fora||[]).includes(corDe(b)));
 const aConferir = () => { const cid = norm(ui.city+", "+ui.uf); return all().map(([,v])=>v.biz).filter(b=>pendente(b) && norm(b.cidade)===cid); };
 const sortBySite = () => results.sort((a,b)=>SITE_ORDER[siteState(a)]-SITE_ORDER[siteState(b)]);
@@ -231,15 +265,8 @@ async function search(){
     if(errMsg) break;
     vazias = add.length ? 0 : vazias+1;
   }
-  // depois confere, uma a uma, quem não tem site; os alfinetes mudam de cor
-  const fila = [...results.filter(pendente), ...melhoresBase(daBase(), +ui.qtd)];
-  if(!errMsg && fila.length){
-    j.step = 2; draw();
-    const falha = await checkSites(fila); if(run!==runId) return;
-    if(falha) errMsg = falha;
-  }
-  j.step = 4; if(!results.length && !errMsg && !j.rep && !daBase().length) errMsg = "Não encontrei empresas confirmadas como funcionando. Tente outro bairro, cidade ou ramo.";
-  draw();
+  j.step = 4; const parou = errMsg; if(!results.length && !errMsg && !j.rep && !daBase().length) errMsg = "Não encontrei empresas confirmadas como funcionando. Tente outro bairro, cidade ou ramo.";
+  draw(); if(!parou || daBase().length){ ui.auto = true; persist(); retoma(); }   // depois confere todas, uma a uma; os alfinetes mudam de cor
 }
 function stopSearch(){ runId++; checking = null; if(job){ job.step = 4; job.stopped = true; } sortBySite(); persist(); draw(); }
 async function round(j, run){
@@ -286,7 +313,7 @@ Instagram: informe só o perfil oficial desta empresa; se puder ser de outra, de
 Endereço: se não foi informado com rua e número, informe o completo que você viu em uma fonte. Situação: "aberta" se há sinal recente de funcionamento, "fechada" só se uma fonte disser que fechou de vez, senão "nao_sei".
 Responda SOMENTE com um objeto JSON: {"situacao":"aberta", "fechada" ou "nao_sei","endereco":"rua, número, bairro, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","buscas":["cada busca que você fez"]}.
 Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida" se a bio tem um link de site ou de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
-  const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId || !a) return;
+  const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!a) throw new SyntaxError("resposta vazia");
   if(a.situacao==="fechada"){ [b, saved[keyOf(b)]?.biz].forEach(x=>{ if(x) x.fechada = new Date().toLocaleDateString("pt-BR"); }); return; }
   if(a.situacao==="aberta") b.abertaEm = new Date().toLocaleDateString("pt-BR");
   if(!Enderecos.le(b.endereco)?.num && Enderecos.le(a.endereco)?.num) b.ondeFica = String(a.endereco).slice(0,140);   // o endereço original é parte da chave
@@ -302,31 +329,64 @@ Buscas já feitas, NÃO repita: ${n1.join("; ")}.
 Faça pelo menos 5 buscas novas. Imagine como o endereço do site se chamaria (nome junto, com a cidade, com o bairro, com o ramo, com "delivery" ou "oficial") e procure cada um. Procure também o nome junto com plataformas de cardápio, pedido ou agendamento, reportagens e vídeos que digam "pelo site", e o site da rede ou franquia, ou da marca antiga do mesmo dono no mesmo endereço.
 ${CONTA_SITE}
 Responda SOMENTE com um objeto JSON: {"resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["cada busca nova que você fez"]}. Use "duvida" se achou uma pista de site que não conseguiu confirmar. Nunca invente endereço.`;
-  const c = await s.json(p2, {webSearch:true, modelTier:"default"}); if(run!==runId || !c) return;
+  const c = await s.json(p2, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!c) throw new SyntaxError("resposta vazia");
   site = cleanSite(c.site);
   if(c.resultado==="tem" && site) setSite(b, site);
   else if(c.resultado==="nao_tem" && !site && L(c.buscas,20).length>=5) setSite(b, "", true);
 }
-async function checkSites(list){
-  list = list.filter(b=>!hasSite(b));
-  if(!list.length || checking) return;
-  const run = runId; checking = {done:0, total:list.length}; draw();
-  let fail = "", i = 0;
+/* Conferência: a fila anda sozinha, 3 lojas por vez, enquanto o app está aberto.
+   Se o Claude pedir pausa, espera e volta; ao reabrir o app, continua de onde parou. */
+let filaC = [], tela = null; const ESPERAS = [1,2,5,10,20,30];
+async function checkSites(list, auto){
+  list = list.filter(b=>!hasSite(b)); if(!list.length) return;
+  if(checking){ list.forEach(b=>{ if(!filaC.includes(b)){ filaC.unshift(b); checking.total++; } }); return; }   // passa na frente
+  const run = runId, onde = {k:ui.base||"", grupo:ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+ui.city+", "+ui.uf};
+  filaC = list.slice(); checking = {done:0, total:list.length, auto:!!auto, vistos:new Set(), ini:Date.now(), parado:0, volta:0}; draw();
+  let fail = "", seguidos = 0, espera = null; const c = checking;
+  const dorme = () => espera || (espera = (async()=>{ const min = ESPERAS[Math.min(seguidos++,ESPERAS.length-1)], t = Date.now(); c.volta = t+min*6e4; leve();
+    while(run===runId && Date.now()<c.volta) await new Promise(r=>setTimeout(r,1000)); c.parado += Date.now()-t; c.volta = 0; espera = null; if(run===runId) leve(); })());
   try{
     const s = await getSample();
     if(!webOK) throw new Error("A pesquisa na web não está disponível agora, então não dá para confirmar quem tem site.");
-    // duas empresas por vez, cada uma com a sua pesquisa
-    const fila = async () => { while(i<list.length && !fail && run===runId){ const b = list[i++];
-      try{ await checkOne(s, b, run); }catch(e){ if(e?.code==="invalid_json" || e instanceof SyntaxError) console.error("conferir", e); else { fail = explain(e); return; } }
-      if(run!==runId) return; guardaBase(b); checking.done++; persist(); draw(); if(openK && openK===keyOf(b) && saved[openK]) openSheet(openK); } };
-    await Promise.all([fila(), fila()]);
+    try{ tela = await navigator.wakeLock?.request("screen"); }catch(e){}
+    const fila = async () => { while(filaC.length && !fail && run===runId){
+      if(espera){ await espera; continue; }
+      const b = filaC.shift(); let ok = true; c.vistos.add(b);
+      try{ await checkOne(s, b, run); seguidos = 0; }
+      catch(e){ if(run!==runId) return; ok = false;
+        if(e?.code==="invalid_json" || e instanceof SyntaxError) console.error("conferir", e);   // fica para a próxima vez
+        else if(auto && e?.code!=="not_granted" && (e?.code==="rate_limited" || seguidos<4)){ filaC.unshift(b); await dorme(); continue; }
+        else { fail = explain(e); return; } }
+      if(run!==runId) return; if(ok) registra(b, onde); c.done++; persist(); leve(); if(openK && openK===keyOf(b) && saved[openK]) openSheet(openK); } };
+    await Promise.all([fila(), fila(), fila()]);
   }catch(e){ fail = explain(e); }
   if(run!==runId) return;
-  checking = null; sortBySite(); persist(); draw();
-  if(fail && !(job && job.step<3)) toast(fail);
+  checking = null; try{ tela?.release(); }catch(e){} soltaConf(); sortBySite(); persist(); if(fail && auto) c.fail = fail; ultima = fail ? "A conferência parou: "+fail : ""; draw();
+  if(fail) toast(fail);
   return fail;
 }
-const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div>Conferindo site e Instagram: ${checking.done} de ${checking.total} conferidas.</div>` : "";
+let ultima = "";
+// redesenha sem atrapalhar quem está digitando ou escolhendo
+let leveT = 0, tocando = 0;
+addEventListener("pointerdown", ()=>{ tocando = Date.now(); }, true);
+function leve(){ const e = $("#confTxt"); if(e) e.textContent = confTxt(); if(!leveT) leveT = setTimeout(redesenha, 1500); }
+function redesenha(){ leveT = 0; const a = document.activeElement;
+  if(dragK || Date.now()-tocando<800 || a && /^(SELECT|INPUT|TEXTAREA)$/.test(a.tagName) && $("#screen").contains(a)) leveT = setTimeout(redesenha, 1500); else draw(); }
+// o que falta: primeiro as salvas, depois as da busca aberta, das mais promissoras para as outras
+const faltam = () => { const s = all().map(([,v])=>v.biz).filter(pendente), t = new Set(s.map(keyOf)); return [...s, ...results.filter(b=>pendente(b)&&!t.has(keyOf(b))), ...melhoresBase(daBase(), 1e9)]; };
+async function retoma(){
+  if(ui.auto===false || job && job.step<3) return;
+  if(sync==="load") return void setTimeout(retoma, 1500);   // espera a lista dos outros aparelhos
+  try{ await puxaConf(); }catch(e){ console.error("conferidas", e.code||e); }
+  if(ui.auto===false || job && job.step<3) return;
+  const l = faltam(); if(checking){ if(checking.auto){ const t = new Set(filaC), n = l.filter(b=>!t.has(b) && !checking.vistos.has(b)); filaC.push(...n); checking.total += n.length; leve(); } return; }
+  if(l.length) checkSites(l, true); else if(view==="buscar") draw();
+}
+function pausa(){ ui.auto = false; runId++; checking = null; filaC = []; try{ tela?.release(); }catch(e){} soltaConf(); persist(); draw(); }
+const hora = t => new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+function confTxt(){ const c = checking; if(!c) return ""; const n = x => x.toLocaleString("pt-BR"), t = Date.now()-c.ini-c.parado, falta = c.done>=5 ? t/c.done*(c.total-c.done)/6e4 : 0;
+  return `Conferindo site e Instagram: ${n(c.done)} de ${n(c.total)}. `+(c.volta?`O Claude pediu uma pausa. Volto sozinho às ${hora(c.volta)}.`:falta>90?`Neste ritmo, faltam cerca de ${n(Math.round(falta/60))} horas com o app aberto.`:falta?`Neste ritmo, faltam cerca de ${Math.max(1,Math.round(falta))} min.`:"Deixe o app aberto."); }
+const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div><span id="confTxt">${esc(confTxt())}</span><button class="btn sm" id="pausa" style="margin-left:auto">Pausar</button></div>` : "";
 
 const L = (a,n) => Array.isArray(a) ? a.map(String).filter(Boolean).slice(0,n) : [];
 async function research(b, quiet){
@@ -452,7 +512,7 @@ function painelHtml(){
 
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
-  const list = shown(), pend = aConferir().length, cid4 = naCidade(), bs = daBase(), pinos = [...noMapa(), ...bs.filter(b=>!(ui.fora||[]).includes(b._c))], pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, total = bs.length+results.length, bSite = bs.filter(b=>b._c!=="ver").length, resto = total-list.length-comSite-bSite, mais = Math.min(+ui.qtd, bs.length-bSite),  cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
+  const list = shown(), pend = aConferir().length, cid4 = naCidade(), bs = daBase(), pinos = [...noMapa(), ...bs.filter(b=>!(ui.fora||[]).includes(b._c))], pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, total = bs.length+results.length, bSite = bs.filter(b=>b._c==="tem"||b._c==="pag").length, resto = results.filter(b=>corDe(b)==="ver").length+bs.filter(b=>b._c==="ver").length,  cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
   return `<div class="ph"><h2>Buscar empresas</h2><p>Escolha o ramo e a cidade: todas as lojas aparecem no mapa, cada uma no seu endereço. A cor mostra quem tem site.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
@@ -462,24 +522,23 @@ function buscarHtml(){
         <div class="field"><label for="city">Cidade</label><input class="plain" type="text" id="city" list="cities" placeholder="Ex.: Niterói" value="${esc(ui.city)}" autocomplete="off"><datalist id="cities">${cityNames(ui.uf).map(n=>`<option value="${esc(n)}">`).join("")}</datalist></div>
       </div>
       <div class="field"><label for="bairro">Bairro (opcional)</label><input class="plain" type="text" id="bairro" list="bairros" placeholder="Ex.: Icaraí" value="${esc(ui.bairro)}" autocomplete="off"><datalist id="bairros"></datalist></div>
-      <div class="field"><label for="qtd">Conferir o site de quantas por vez</label><select id="qtd">${[10,20,30,50].map(n=>`<option value="${n}" ${n===+ui.qtd?"selected":""}>${n} lojas</option>`).join("")}</select></div>
       ${run?`<button class="btn" id="stop">Parar busca</button>`:`<button class="btn main" id="go">Buscar ${esc(ui.cat.toLowerCase())}</button>`}
       ${errMsg?`<div class="err" role="alert">${esc(errMsg)}</div>`:""}
     </section>
     ${j?`<section class="panel" role="status">
       <div class="sect">${run?"Buscando":j.stopped?"Busca parada":"Busca concluída"}<span>${esc(j.cat)} · ${esc(j.place)}</span></div>
-      <div class="prog"><i style="width:${run?j.step===2&&checking?40+checking.done/Math.max(1,checking.total)*55:Math.min(40,Math.max(6,(j.novas+(bs.length?15:0)))):100}%"></i></div>
-      <div class="steps">${step(0,"Pôr no mapa e procurar na web")}${step(1,"Salvar as novas")}${step(2,checking?`Conferir site e Instagram (${checking.done}/${checking.total})`:"Conferir site e Instagram")}${step(3,"Pronto")}</div>
+      <div class="prog"><i style="width:${run?Math.min(90,Math.max(10,j.novas*3+(bs.length?40:0))):100}%"></i></div>
+      <div class="steps">${step(0,"Pôr no mapa e procurar na web")}${step(1,"Salvar as novas")}${step(3,"Pronto")}</div>
       <div class="stats">${stat(total.toLocaleString("pt-BR"),"No mapa",1)}${stat(list.length,"Sem site")}${stat((comSite+bSite).toLocaleString("pt-BR"),"Têm site ou página")}${stat(resto.toLocaleString("pt-BR"),"A conferir")}</div>
       ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
       ${!run&&results.length&&!bs.length&&!list.length&&!j.stopped&&!errMsg?`<p class="note">Nenhuma empresa com Instagram e sem site confirmada aqui. Tente outro bairro ou um ramo parecido.</p>`:""}
-      ${baseErro?`<p class="note">${esc(baseErro)}</p>`:""}${run?`<p class="note">O mapa já pode ser usado. Agora confiro o site das ${+ui.qtd} mais promissoras, uma por uma, e isso demora. Pode parar quando quiser: os alfinetes ficam. Deixe esta tela aberta.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
+      ${baseErro?`<p class="note">${esc(baseErro)}</p>`:""}${run?`<p class="note">O mapa já pode ser usado. Quando terminar de procurar, confiro o site de todas sozinho.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
     </section>`:""}
   </div>
   <div class="col">
     <div class="mapbox" id="mapbox"></div>
     ${cid4.length||bs.length?`<div class="leg" role="group" aria-label="Mostrar no mapa">${Object.entries(COR).map(([c,l])=>{ const n=cid4.filter(b=>corDe(b)===c).length+bs.filter(b=>b._c===c).length; return n?`<button data-cor="${c}" aria-pressed="${!(ui.fora||[]).includes(c)}"><i class="${c}"></i>${l} ${n.toLocaleString("pt-BR")}</button>`:""; }).join("")}</div>`:""}
-    ${mais>0&&!run&&!checking?`<div class="row"><button class="btn main sm" id="maisBase">Conferir o site de mais ${mais}</button></div>`:""}${pend&&!run&&!checking?`<div class="row"><button class="btn ${pinos.length?"":"main "}sm" id="recheckMapa">Conferir ${pend} ${pend===1?"empresa salva":"empresas salvas"} aqui</button></div>`:""}${!run?checkingHtml():""}
+    ${!run&&!checking&&(resto||pend)?`${ultima?`<div class="err" role="alert">${esc(ultima)}</div>`:""}<div class="row"><button class="btn main sm" id="segue">${ui.auto===false?"Continuar":"Começar"} a conferir ${(resto||pend).toLocaleString("pt-BR")} lojas</button></div>`:""}${!run?checkingHtml():""}
     ${pinos.length?`<p class="note">Aproxime o mapa para ver as ruas e os nomes. Toque no alfinete para abrir a loja, e nas cores para mostrar ou esconder. ${aprox?`Alfinete vazado: o endereço não tem número, então o ponto é aproximado (${aprox.toLocaleString("pt-BR")}). `:""}${semPos?`${semPos} sem local conhecido, só na lista.`:""}</p>`:""}
     <div class="row">${ui.city.trim()?`<a class="btn sm" id="gmReg" target="_blank" rel="noopener" href="${esc("https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(ui.cat+" em "+reg))}">Abrir a região no Google Maps</a>`:""}
     ${list.length?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(allMapsUrl())}">Ver ${list.length>10?"10 primeiras":"todas"} no Google Maps</a>`:""}</div>
@@ -603,7 +662,7 @@ let censoK = "", baseK = "";
 function carregaCidade(){
   const c = findCity(ui.uf,ui.city)?.properties.name; if(!c) return; const k = ui.uf+"|"+c, muda = () => { posVer++; if(view==="buscar") draw(); };
   if(censoK!==k){ censoK = k; Enderecos.carrega(ui.uf,c).then(n=>{ if(n) muda(); }).catch(e=>{ console.error("endereços", e); if(censoK===k) censoK = ""; }); }
-  if(ui.base && ui.base===baseKey() && baseL.k!==ui.base && baseK!==ui.base && !(job && job.step<3)){ baseK = ui.base; ligaBase().then(muda).catch(e=>console.error("base", e)); }
+  if(ui.base && ui.base===baseKey() && baseL.k!==ui.base && baseK!==ui.base && !(job && job.step<3)){ baseK = ui.base; ligaBase().then(()=>{ muda(); retoma(); }).catch(e=>console.error("base", e)); }
 }
 const ufFeatures = uf => geo[uf] || [];
 const cityNames = uf => ufFeatures(uf).map(f=>f.properties.name).sort((a,b)=>a.localeCompare(b,"pt-BR"));
@@ -747,7 +806,7 @@ function openSheet(k){
       <dt>Redes</dt><dd>${socialsOf(b).length?socialsHtml(b):"nenhuma encontrada"}${r?.atividadeRedes?`<div class="note" style="margin-top:6px">${esc(r.atividadeRedes)}</div>`:""}</dd>
     </dl>
     <div class="row">${!bl&&digits(b.telefone||b.whatsapp)?`<button class="btn main sm" data-copy="${esc(fmtBR(full55(digits(b.telefone||b.whatsapp))))}">Copiar número</button>`:""}${!bl&&waOf(b)?`<a class="btn main sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(b))}">WhatsApp</a>`:""}${bl?"":igBtn(k,v,"btn main sm")}</div>
-    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}${hasSite(b)&&!soPagina(b)?"":`<button class="btn sm" id="achei">Achei um site</button>`}${pendente(b)?`<button class="btn sm" id="confere1" ${checking?"disabled":""}>${checking?"Conferindo outras…":"Conferir se tem site"}</button>`:""}</div>
+    <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="${esc(mapsUrl(b))}">Google Maps</a><a class="btn sm" target="_blank" rel="noopener" href="${esc(googleUrl(b))}">Pesquisar</a>${tresD===k?"":`<button class="btn sm" id="ver3d">Ver em 3D</button>`}${hasSite(b)&&!soPagina(b)?"":`<button class="btn sm" id="achei">Achei um site</button>`}${siteState(b)==="ver"?`<button class="btn sm" id="confere1">Conferir agora se tem site</button>`:""}</div>
     <div class="hidden" id="acheiBox"><div class="field"><label for="acheiUrl">Endereço do site</label><input class="plain" type="text" id="acheiUrl" inputmode="url" placeholder="Ex.: www.loja.com.br"></div><button class="btn main sm" id="acheiOk">Salvar e tirar da lista</button></div>
     ${v.loading?`<div class="busy"><div class="spin"></div>Pesquisando sobre a empresa e escrevendo a mensagem…</div>`:""}
     ${v.err?`<div class="err" role="alert">${esc(v.err)}</div>`:""}
@@ -776,7 +835,7 @@ function openSheet(k){
     <div class="row"><button class="btn sm" id="close">Fechar</button><button class="btn sm" id="del">Excluir da base</button></div>`;
   $("#scrim").classList.remove("hidden"); $("#sheet").dataset.k = k; $("#sheet").scrollTop = keep;
   $("#achei")?.addEventListener("click", ()=>{ $("#acheiBox").classList.toggle("hidden"); $("#acheiUrl").focus(); });
-  $("#confere1")?.addEventListener("click", e=>{ checkSites([b]); e.target.disabled = true; e.target.textContent = "Conferindo…"; });
+  $("#confere1")?.addEventListener("click", e=>{ delete b.confEm; delete b.semIgEm; checkSites([b]); e.target.disabled = true; e.target.textContent = "Conferindo…"; });
   $("#acheiOk")?.addEventListener("click", ()=>{ const u = cleanSite($("#acheiUrl").value); if(!u) return toast("Cole o endereço do site da loja"); setSite(b, u); persist(); closeSheet(); draw(); toast("Saiu da lista: tem site"); });
   if(tresD===k){ liga3dFoto(k); mostra3d(k); } else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
   const q = id => $("#sheet").querySelector(id);
@@ -861,8 +920,7 @@ const ACT = {
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
   verGrupo:()=>{ Object.assign(ui,{aba:"sem",grupo:job.novas?job.grupo:"",q:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
-  maisBase:()=>checkSites(melhoresBase(daBase(), +ui.qtd)),
-  recheckMapa:()=>checkSites(aConferir()),
+  segue:()=>{ ui.auto = true; ultima = ""; persist(); retoma(); }, pausa,
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(pendente)),
   toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); },
   campDel:()=>{ const b=$("#campDel"); if(!b.dataset.ok){ b.dataset.ok=1; b.textContent="Toque de novo para excluir"; return; } all().forEach(([,v])=>{ if(v.camp===ui.camp) v.camp=""; }); camps=camps.filter(c=>c.id!==ui.camp); ui.camp=""; persist(); draw(); }
@@ -884,7 +942,7 @@ $("#screen").addEventListener("change", e=>{
   else if(t.dataset.stage){ setStatus(t.dataset.stage,t.value); draw(); }
   else if(id==="uf"){ ui.uf=t.value; ui.city=""; ui.bairro=""; persist(); draw(); }
   else if(id==="city"||id==="bairro") moveMap(id);
-  else if(["qtd","fSt"].includes(id)){ ui[id]=t.value; persist(); draw(); }
+  else if(id==="fSt"){ ui[id]=t.value; persist(); draw(); }
 });
 $("#screen").addEventListener("keydown", e=>{ if(e.key!=="Enter") return; if(e.target.classList.contains("card")&&e.target.dataset.k) openCard(e.target.dataset.k); else if(e.target.id==="city"||e.target.id==="bairro") search(); });
 // leva o mapa ao lugar digitado sem redesenhar o formulário
@@ -908,3 +966,5 @@ try{ Object.values(saved).forEach(arrumaCidade); }catch(e){ console.error(e); }
 try{ Object.values(saved).forEach(v=>{ if(v&&v.biz) Object.assign(v.biz, cleanContact(v.biz), cleanSocials(v.biz)); if(v){ delete v.loading; if(!STATUS[v.status]) v.status="novo"; if(["contatado","followup"].includes(v.status)&&!v.contEm) v.contEm=hoje(); } if(v?.biz){ v.biz.site = cleanSite(v.biz.site); if(!v.biz.site && cleanSite(v.r?.site)) setSite(v.biz, cleanSite(v.r.site)); } }); }catch(e){ console.error(e); }
 results = ui.last ? all().filter(([,v])=>v.grupo===ui.last).map(([,v])=>v.biz) : []; sortBySite();
 startSync(); persist(); go(location.hash.slice(1) || (all().length?"painel":"buscar"), true);
+// continua a conferência de onde parou
+if(ui.base && ui.base===baseKey()) loadGeo(ui.uf).then(carregaCidade); retoma();
