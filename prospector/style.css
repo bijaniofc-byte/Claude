@@ -286,3 +286,31 @@ input.plain[type=text]{padding-left:14px}
 .longe .pin{transform:translate(0,7px) rotate(-45deg) scale(.55)}.longe .pin b{visibility:hidden}.longe .pin.lugar{transform:rotate(-45deg)}.longe .pin.lugar b{visibility:visible}
 .pin.duv,.leg .duv,.varias .duv{--pc:#9a8fd0}
 .pin.sc,.leg .sc,.varias .sc{--pc:#5d6b63}
+
+/* campanhas: fila do dia, uma loja por vez */
+.lnk{background:none;border:0;color:var(--mint);font:600 14px var(--body);text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0;text-align:left;align-self:flex-start;cursor:pointer}
+.fila{border-color:#1d4f3c}
+.ritmo .note{margin-top:8px}
+.vez{display:flex;flex-direction:column;gap:12px;margin-top:4px}
+.vez .nm{background:none;border:0;padding:0;text-align:left;font:700 18px/1.25 var(--body);color:var(--txt);overflow-wrap:anywhere;cursor:pointer}
+.vez .brand>div:last-child{min-width:0}
+.balao{white-space:pre-line;overflow-wrap:anywhere;background:#134a37;border-radius:14px 14px 4px 14px;padding:12px 14px;font-size:16px;line-height:1.45;max-width:46ch}
+.balao+.balao{margin-top:8px}
+.perg{font-weight:700;margin-top:2px}
+.espera{background:var(--ink-3);border:1px solid var(--line-2);border-radius:14px;padding:14px;display:grid;gap:3px}
+.espera>span{color:var(--mut);font-size:14px}.espera b{font-variant-numeric:tabular-nums}
+.row.fim{gap:20px}
+.fala{margin:0;padding:0;list-style:none;display:grid;gap:10px}.fala b{color:var(--mint);font-size:14px}.fala p{margin:2px 0 0}
+.obj{display:grid;gap:6px}.obj details{background:var(--ink-3);border:1px solid var(--line-2);border-radius:12px;padding:0 14px}
+.obj summary{min-height:46px;display:flex;align-items:center;font-weight:600;cursor:pointer;list-style:none}.obj summary::-webkit-details-marker{display:none}.obj summary::after{content:"+";margin-left:auto;color:var(--mint);font-size:20px}.obj details[open] summary::after{content:"–"}
+.obj p{padding-bottom:12px;margin:0}.obj .row{padding-bottom:12px}
+.card.camp{align-items:center}.card.camp .cb{flex:1;min-width:0}
+.stat small{font-size:14px;color:var(--mut)}
+@media(min-width:900px){.fila{max-width:640px}}
+.kc .tag{align-self:flex-start}
+#cNew{display:grid;gap:14px}#cNew.hidden{display:none}
+.row.fim{display:flex;flex-wrap:wrap}.row.fim>*{flex:none}
+#rRet,#rDes{min-height:92px;height:104px}
+.kpis.q4 .stat:last-child{grid-column:auto}
+@media(max-width:899px){.kpis.q4{grid-template-columns:1fr 1fr}}
+.vez .row>[data-copy]{flex:1 1 100%}

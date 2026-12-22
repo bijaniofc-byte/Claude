@@ -15,7 +15,7 @@ const GROUPS = [
 ];
 const CATS = GROUPS.flatMap(g=>g[1]);
 const POP = ["Academias de boxe","Muay thai","Jiu-jitsu","Restaurantes","Barbearias","Salões de beleza","Clínicas veterinárias","Oficinas mecânicas","Dentistas"];
-const STATUS = {novo:"Novo",contatado:"Contato feito",followup:"Retomar",respondeu:"Respondeu",proposta:"Proposta",fechado:"Fechado",descartado:"Perdido",bloqueado:"Não contatar"};
+const STATUS = {novo:"Novo",contatado:"Contato feito",followup:"Retomar",respondeu:"Respondeu",reuniao:"Reunião",proposta:"Proposta",fechado:"Fechado",descartado:"Perdido",bloqueado:"Não contatar"};
 const L_ = window.L;   // Leaflet
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -497,17 +497,15 @@ function scoreOf(b){
   return {s:Math.min(100,s), why:why.join(", ")};
 }
 const scoreHtml = b => { const s=scoreOf(b).s; return `<div class="score ${s>=70?"hi":s>=45?"md":""}" title="Nota de oportunidade">${s}</div>`; };
-const FOLLOW_DAYS = 3;
-const due = v => v.status==="contatado" && v.contEm && Date.now()-new Date(v.contEm) > FOLLOW_DAYS*864e5;
 function setStatus(k, st){
   const v = saved[k]; if(!v || v.status===st) return;
-  v.status = st; if((st==="contatado"||st==="followup")) v.contEm = hoje();
+  v.status = st; if(st==="novo"){ delete v.seq; delete v.contEm; } if((st==="contatado"||st==="followup")) v.contEm = hoje();
   (v.hist = v.hist||[]).push({t:STATUS[st], at:hoje()}); persist();
 }
 function logWhats(k, onde="WhatsApp"){
   const v = saved[k]; if(!v) return;
-  (v.hist = v.hist||[]).push({t:onde+" aberto", at:hoje(), w:1});
-  if(v.status==="novo"){ setStatus(k,"contatado"); toast("Movida para Contato feito"); }
+  (v.hist = v.hist||[]).push({t:onde+" aberto", at:hoje(), w:1, ...(v.status==="novo"?{s:1}:{})});
+  if(v.status==="novo"){ if(!ritmo?.ini) ritmo = {usado:0, ...ritmo, ini:diaBR(hoje())}; setStatus(k,"contatado"); v.seq = {n:1, em:v.contEm}; persist(); toast("Movida para Contato feito"); }
   else { if(v.status==="contatado") v.contEm = hoje(); persist(); }
   // espera o link abrir antes de redesenhar a tela
   setTimeout(()=>{ draw(); if(openK===k) openSheet(k); }, 400);
@@ -517,7 +515,7 @@ const whatsToday = () => all().reduce((n,[,v])=>n+(v.hist||[]).filter(h=>h.w && 
 /* ---------- telas ---------- */
 let openK = null, sel = new Set(), bulk = null, bulkStop = false, mapEl = null;
 const VIEWS = {painel:"Painel", buscar:"Buscar", empresas:"Empresas", campanhas:"Campanhas"};
-const LANES = [["novo","Ainda sem contato","#74867b"],["contatado","Mensagem enviada","#3d8bd4"],["followup","Precisa de novo toque","#d9b96e"],["respondeu","A conversa começou","#8fd0b0"],["proposta","Valor na mesa","#b69ae0"],["fechado","Virou cliente","#2b9470"],["descartado","Não quis agora","#8a5a50"]];
+const LANES = [["novo","Ainda sem contato","#74867b"],["contatado","Mensagem enviada","#3d8bd4"],["followup","Precisa de novo toque","#d9b96e"],["respondeu","A conversa começou","#8fd0b0"],["reuniao","Conversa marcada","#5fb7c4"],["proposta","Valor na mesa","#b69ae0"],["fechado","Virou cliente","#2b9470"],["descartado","Não quis agora","#8a5a50"]];
 
 function contactsHtml(b, k){
   if(saved[k]?.status==="bloqueado") return `<div class="contacts"><span class="ct">Pediu para não receber contato</span></div>`;
@@ -552,6 +550,7 @@ function painelHtml(){
     <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
+    ${ligadas().length?`<button class="btn main" data-camp="">Abrir a fila de hoje (${filaCamp(ligadas()).length})</button>`:""}
     <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com telefone",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
     <div class="two">
       <section class="panel"><h3>Funil</h3><div class="funnel">${LANES.map(([s,,c])=>{const q=n(v=>v.status===s);return `<div class="fr"><span>${esc(STATUS[s])}</span><div class="prog"><i style="width:${q/max*100}%;background:${c}"></i></div><b>${q}</b></div>`;}).join("")}</div></section>
@@ -621,21 +620,6 @@ function empresasHtml(){
     ${sel.size?`<div class="actbar"><b>${sel.size} ${sel.size===1?"selecionada":"selecionadas"}</b><button class="btn main sm" id="toCamp">Pôr em campanha</button><button class="btn sm" id="bulk" ${bulk?"disabled":""}>Pesquisar e escrever</button></div>`:""}`;
 }
 
-function campanhasHtml(){
-  const c = camps.find(x=>x.id===ui.camp);
-  if(!c) return `<div class="ph"><h2>Campanhas</h2><p>Um quadro para cada grupo de empresas que você está abordando.</p></div>
-    ${camps.length?`<div class="list">${camps.map(x=>{ const m=all().filter(([,v])=>v.camp===x.id); return `<button class="card" data-camp="${esc(x.id)}"><div class="cb"><h3>${esc(x.nome)}</h3><div class="meta">${m.length} ${m.length===1?"empresa":"empresas"} · ${m.filter(([,v])=>["respondeu","proposta","fechado"].includes(v.status)).length} responderam · ${m.filter(([,v])=>v.status==="fechado").length} fechadas</div></div></button>`; }).join("")}</div>`
-    :`<div class="empty">Nenhuma campanha ainda. Em Empresas, selecione algumas e toque em “Pôr em campanha”.</div>`}
-    <button class="btn main" data-go="empresas">Escolher empresas</button>`;
-  const m = all().filter(([,v])=>v.camp===c.id), h = whatsToday();
-  return `<div class="ph"><h2>${esc(c.nome)}</h2><p>${m.length} ${m.length===1?"empresa":"empresas"}. Arraste os cartões ou troque a etapa em cada um.</p></div>
-    <div class="row"><button class="btn sm" data-camp="">Todas as campanhas</button><button class="btn sm" id="campDel">Excluir campanha</button></div>
-    <p class="note">${h} ${h===1?"conversa aberta":"conversas abertas"} hoje.${h>=20?" Pare por hoje: muitas mensagens para números novos podem bloquear o seu WhatsApp.":" Mande aos poucos, até umas 20 por dia, para não arriscar o seu número."}</p>
-    <div class="board" tabindex="0" aria-label="Etapas da campanha">${LANES.map(([s,d,col])=>{ const it=m.filter(([,v])=>v.status===s); return `<section class="lane" data-lane="${s}" style="--lc:${col}"><h3>${esc(STATUS[s])}<span>${it.length}</span></h3><small>${d}</small>
-      ${it.map(([k,v])=>`<article class="kc" draggable="true" data-drag="${esc(k)}"><button class="nm" data-k="${esc(k)}">${esc(v.biz.nome)}</button><div class="meta">Oportunidade ${scoreOf(v.biz).s} · ${esc(placeOf(v.biz))}${v.contEm?" · contato em "+dia(v.contEm):""}</div>${due(v)?'<span class="tag hot">Hora de retomar</span>':""}
-        ${waOf(v.biz)?`<a class="btn sm" data-wa="${esc(k)}" target="_blank" rel="noopener" href="${esc(waUrl(v.biz,v.msg))}">${v.msg?"Enviar mensagem":"Abrir WhatsApp"}</a>`:igBtn(k,v)}
-        <select data-stage="${esc(k)}" aria-label="Etapa de ${esc(v.biz.nome)}">${stageOpts(v.status)}</select></article>`).join("")}</section>`; }).join("")}</div>`;
-}
 const stageOpts = cur => Object.entries(STATUS).map(([s,l])=>`<option value="${s}" ${s===cur?"selected":""}>${esc(l)}</option>`).join("");
 
 function draw(){
@@ -802,22 +786,6 @@ function allMapsUrl(){
 }
 
 /* ---------- campanhas, pesquisa em lote e planilha ---------- */
-function openCamp(keys){
-  openK = null;
-  $("#sheet").innerHTML = `<div class="grab"></div><h2>Pôr em campanha</h2><p class="note">${keys.length} ${keys.length===1?"empresa":"empresas"}. Quem já está em outra campanha muda para esta.</p>
-    ${camps.length?`<div class="field"><label for="cSel">Campanha</label><select id="cSel"><option value="">Criar uma nova</option>${camps.map(c=>`<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join("")}</select></div>`:""}
-    <div class="field" id="cNew"><label for="cNome">Nome da nova campanha</label><input class="plain" type="text" id="cNome" value="${esc(ui.grupo||"")}" placeholder="Ex.: Muay thai Niterói"></div>
-    <div class="row"><button class="btn main sm" id="cOk">Adicionar</button><button class="btn sm" id="cNo">Cancelar</button></div>`;
-  $("#scrim").classList.remove("hidden");
-  $("#cSel")?.addEventListener("change", e=>$("#cNew").classList.toggle("hidden",!!e.target.value));
-  $("#cNo").onclick = closeSheet;
-  $("#cOk").onclick = ()=>{
-    let id = $("#cSel")?.value; const nome = $("#cNome").value.trim();
-    if(!id){ if(!nome){ toast("Dê um nome para a campanha"); return; } id = "c"+Date.now(); camps.push({id,nome}); }
-    keys.forEach(k=>{ if(saved[k]) saved[k].camp = id; });
-    sel.clear(); ui.camp = id; persist(); closeSheet(); go("campanhas");
-  };
-}
 async function runBulk(keys){
   if(bulk) return; bulk = {done:0,total:keys.length}; bulkStop = false;
   for(const k of keys){
@@ -878,6 +846,7 @@ function openSheet(k){
       </div>
       ${r.fontes.length?`<p class="note">Fontes: ${r.fontes.map(u=>`<a href="${esc(u)}" target="_blank" rel="noopener" style="color:var(--mint)">${esc(new URL(u).hostname)}</a>`).join(" · ")}</p>`:""}
     `:""}
+    ${conversaHtml(k,v)}
     <div class="box"><h4>Acompanhamento</h4>
       <div class="field"><label for="stat">Etapa</label><select id="stat">${stageOpts(v.status)}</select></div>
       <div class="field"><label for="camp">Campanha</label><select id="camp"><option value="">Nenhuma</option>${camps.map(c=>`<option value="${esc(c.id)}" ${c.id===v.camp?"selected":""}>${esc(c.nome)}</option>`).join("")}</select></div>
@@ -890,7 +859,7 @@ function openSheet(k){
   $("#confere1")?.addEventListener("click", e=>{ delete b.confEm; delete b.semIgEm; checkSites([b]); e.target.disabled = true; e.target.textContent = "Conferindo…"; });
   $("#acheiOk")?.addEventListener("click", ()=>{ const u = cleanSite($("#acheiUrl").value); if(!u) return toast("Cole o endereço do site da loja"); setSite(b, u); persist(); closeSheet(); draw(); toast("Saiu da lista: tem site"); });
   if(tresD===k){ liga3dFoto(k); mostra3d(k); } else $("#ver3d").onclick = ()=>{ tresD = k; openSheet(k); $("#sheet").scrollTop = 0; };
-  const q = id => $("#sheet").querySelector(id);
+  ligaConversa(k,v); const q = id => $("#sheet").querySelector(id);
   q("#close").onclick = closeSheet;
   q("#del").onclick = e=>{ if(e.target.dataset.ok){ apagaFoto(saved[k]?.fach?.foto); delete saved[k]; sel.delete(k); results = results.filter(x=>keyOf(x)!==k); persist(); closeSheet(); draw(); } else { e.target.dataset.ok = 1; e.target.textContent = "Toque de novo para excluir"; } };
   q("#stat").onchange = e=>{ setStatus(k,e.target.value); draw(); openSheet(k); };
@@ -919,9 +888,9 @@ function openHelp(){
   const p = [["Busque","Em Buscar, escolha ramo, estado e cidade. Todas as empresas encontradas entram no mapa, e o mapa mostra quem não tem site e tem contato. Depois o app confere uma por uma, e as sem site com WhatsApp ou Instagram vão para a lista. Deixe a tela aberta até terminar."],
     ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Um botão mostra as sem site e o outro as que só têm página de pedidos."],
     ["Peça a mensagem","Abra a empresa e a mensagem curta já está lá. Para uma mais pessoal, toque em “Pesquisar mais e personalizar a mensagem”. Leia e ajuste antes de mandar."],
-    ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
-    ["Envie","No cartão, toque em “Enviar mensagem”. O WhatsApp abre com o texto pronto e você aperta enviar. Se a empresa não tem WhatsApp, o botão “Mandar no Instagram” copia o texto e abre o perfil: toque em Mensagem e cole. Mande até umas 20 por dia."],
-    ["Acompanhe","Mude a etapa quando a pessoa responder. Depois de 3 dias sem resposta, a empresa aparece no Painel para você retomar."]];
+    ["Monte uma campanha","Em Campanhas, toque em “Criar campanha” e escolha as 20 melhores. Dá para falar por WhatsApp, ligação ou e-mail."],
+    ["Envie","A fila de hoje mostra uma loja por vez. O WhatsApp abre com o texto pronto, você aperta enviar, volta e toca em “Enviei”. Se a empresa não tem WhatsApp, o botão “Mandar no Instagram” copia o texto e abre o perfil: toque em Mensagem e cole. O app segura o ritmo para proteger o seu número."],
+    ["Acompanhe","Quando a loja responder, toque em “Respondeu”: a sequência para e aparecem respostas prontas. Sem resposta, o retorno volta para a fila em 2 dias úteis, e a despedida, 4 dias úteis depois."]];
   openK = null; $("#sheet").dataset.k = "";
   $("#sheet").innerHTML = `<div class="grab"></div><h2>Como usar</h2><ol class="help">${p.map(([t,d])=>`<li><b>${t}</b><p>${d}</p></li>`).join("")}</ol>
     <p class="note">Sua lista aparece igual no celular e no computador quando você entra com a mesma conta do Claude. O texto embaixo do nome Prospector avisa se está tudo salvo.</p>
@@ -974,15 +943,14 @@ const ACT = {
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
   segue:()=>{ ui.auto = true; filaAss = ""; ultima = ""; persist(); retoma(); }, pausa,
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(pendente)),
-  toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); },
-  campDel:()=>{ const b=$("#campDel"); if(!b.dataset.ok){ b.dataset.ok=1; b.textContent="Toque de novo para excluir"; return; } all().forEach(([,v])=>{ if(v.camp===ui.camp) v.camp=""; }); camps=camps.filter(c=>c.id!==ui.camp); ui.camp=""; persist(); draw(); }
+  toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); }
 };
 $("#screen").addEventListener("click", e=>{
-  if(copyTo(e) || waClick(e) || e.target.closest("a,select,input,label.pick,.leaflet-container")) return;
+  if(copyTo(e) || waClick(e) || campClique(e) || e.target.closest("a,select,input,label.pick,.leaflet-container")) return;
   const b = e.target.closest("button,.card"); if(!b || b.disabled) return;
   if(ACT[b.id]) return ACT[b.id]();
   const d = b.dataset;
-  if(d.go) go(d.go); else if(d.cor){ const f=ui.fora||[]; ui.fora = f.includes(d.cor) ? f.filter(x=>x!==d.cor) : [...f,d.cor]; persist(); draw(); } else if(d.aba){ ui.aba=d.aba; ui.grupo=""; sel.clear(); persist(); draw(); } else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); draw(); } else if(d.k){ if(e.target.closest("[data-m3]")) tresD = d.k; openCard(d.k); }
+  if(d.go) go(d.go); else if(d.cor){ const f=ui.fora||[]; ui.fora = f.includes(d.cor) ? f.filter(x=>x!==d.cor) : [...f,d.cor]; persist(); draw(); } else if(d.aba){ ui.aba=d.aba; ui.grupo=""; sel.clear(); persist(); draw(); } else if("grupo" in d){ ui.grupo=d.grupo; persist(); draw(); } else if("camp" in d){ ui.camp=d.camp; persist(); view==="campanhas" ? draw() : go("campanhas"); } else if(d.k){ if(e.target.closest("[data-m3]")) tresD = d.k; openCard(d.k); }
 });
 $("#screen").addEventListener("input", e=>{
   const id = e.target.id;

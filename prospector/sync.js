@@ -14,21 +14,22 @@ function hash(s){ let a=0xdeadbeef, b=0x41c6ce57; for(let i=0;i<s.length;i++){ c
 const docId = k => k===META ? META : "e"+hash(k);
 const plain = v => { const c = {...v}; delete c.loading; delete c.err; return JSON.parse(JSON.stringify(c)); };
 const localKeys = () => [...Object.keys(saved), META];
-const localGet = k => k===META ? {camps, me, last:ui.last||""} : saved[k] && plain(saved[k]);
+const localGet = k => k===META ? {camps, me, last:ui.last||"", ...(ritmo?{ritmo}:{})} : saved[k] && plain(saved[k]);
 // troca o conteúdo mantendo o mesmo objeto, porque telas e pesquisas em andamento apontam para ele
 function into(dst, src){ Object.keys(dst).forEach(k=>{ if(!(k in src)) delete dst[k]; }); return Object.assign(dst, src); }
 function localSet(k, v){
-  if(k===META){ camps = v.camps||[]; me = v.me||""; ui.last = v.last||""; const g = /^(.*), ([A-Z]{2})$/.exec(ui.last); if(g) ui.last = limpaCidade(g[1],g[2])+", "+g[2]; return; }
+  if(k===META){ camps = v.camps||[]; ritmo = v.ritmo||ritmo; me = v.me||""; ui.last = v.last||""; const g = /^(.*), ([A-Z]{2})$/.exec(ui.last); if(g) ui.last = limpaCidade(g[1],g[2])+", "+g[2]; return; }
   arrumaCidade(v); const cur = saved[k]; if(!cur){ saved[k] = v; return; }
   const {loading, err, biz} = cur; into(cur, v); if(biz && v.biz) cur.biz = into(biz, v.biz);
   if(loading) cur.loading = loading; if(err) cur.err = err;
 }
 // os dois aparelhos mudaram a mesma empresa: aproveita o que há em cada um
 function merge(k, a, b){
-  if(k===META) return {...b, camps:[...(b.camps||[]), ...a.camps.filter(c=>!(b.camps||[]).some(x=>x.id===c.id))]};
+  if(k===META) return {...(a.ritmo?{ritmo:a.ritmo}:{}), ...b, camps:[...(b.camps||[]), ...a.camps.filter(c=>!(b.camps||[]).some(x=>x.id===c.id))]};
   const vazio = x => x==null || x==="" , out = {...a}, ordem = Object.keys(STATUS);
   Object.keys(b).forEach(f=>{ if(!vazio(b[f])) out[f] = b[f]; });
   out.biz = {...a.biz}; Object.keys(b.biz||{}).forEach(f=>{ if(!vazio(b.biz[f])) out.biz[f] = b.biz[f]; });
+  if((a.seq?.n||0)>(b.seq?.n||0)) out.seq = a.seq;
   out.status = ordem.indexOf(a.status)>ordem.indexOf(b.status) ? a.status : b.status;
   if(a.note && b.note && a.note!==b.note) out.note = b.note.includes(a.note) ? b.note : a.note.includes(b.note) ? a.note : b.note+"\n"+a.note;
   const h = [...(a.hist||[]), ...(b.hist||[])].filter((x,i,l)=>l.findIndex(y=>y.at===x.at&&y.t===x.t)===i).sort((x,y)=>x.at<y.at?-1:1); if(h.length) out.hist = h;
@@ -37,7 +38,7 @@ function merge(k, a, b){
 function saveLocal(){
   // lista e resumo andam juntos; se a lista não couber no aparelho, o resumo não pode ficar
   if(store.set("pf_saved",saved)) store.set("pf_sync",{uid:syncUid,h:syncBase}); else store.set("pf_sync",{uid:"",h:{}});
-  store.set("pf_ui",ui); store.set("pf_camps",camps); store.set("pf_me",me);
+  store.set("pf_ui",ui); store.set("pf_camps",camps); store.set("pf_me",me); store.set("pf_ritmo",ritmo);
 }
 function scheduleFlush(ms){ if(!cloud || firstSync) return; clearTimeout(flushTimer); flushTimer = setTimeout(flush, ms==null?700:ms); }
 
