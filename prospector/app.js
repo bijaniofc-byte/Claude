@@ -91,19 +91,21 @@ const REGRA = 2;
 const siteState = b => pagTipo(b) ? "pag" : hasSite(b) ? "tem" : b.semSiteEm && b.semSiteV>=REGRA ? "sem" : "ver";
 const SITE_ORDER = {sem:0, pag:1, ver:2, tem:3};
 const siteTag = b => ({tem:'<span class="tag">Tem site</span>', pag:`<span class="tag">Só página de ${pagTipo(b)}</span>`, sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
-// O app só mostra quem não tem site (conferido) e tem WhatsApp ou Instagram. As outras ficam guardadas, para a busca não trazer de novo.
+// O app só mostra quem não tem site (conferido) e tem telefone e WhatsApp ou Instagram. As outras ficam guardadas, para a busca não trazer de novo.
 const igOf = b => cleanNet(NETS[0], b.instagram);
 const temContato = b => !!(igOf(b) || waOf(b));
-const alvo = b => !b.fechada && siteState(b)==="sem" && temContato(b);
+// telefone é obrigatório; número de WhatsApp vale como telefone
+const temTel = b => !!(validBR(b.telefone) || waOf(b)), naLista = b => temTel(b) && temContato(b);
+const alvo = b => !b.fechada && siteState(b)==="sem" && naLista(b);
 const soPagina = b => !b.fechada && siteState(b)==="pag";
 // aba aberta em Empresas: "sem" (sem site) ou "pag" (só página de pedidos ou agendamento)
-const naAba = b => ui.aba==="pag" ? soPagina(b) : alvo(b);
+const naAba = b => ui.aba==="pag" ? soPagina(b) && temTel(b) : alvo(b);
 // ainda pode virar alvo: falta conferir o site ou procurar o Instagram
 const pendente = b => !b.fechada && !alvo(b) && !hasSite(b) && !b.confEm && !(b.semIgEm && !temContato(b));
 const shown = () => results.filter(alvo);
 // no mapa: todas as da busca atual e todas as salvas nesta cidade, com ou sem site; a cor diz a situação
-const COR = {sem:"Sem site", ver:"A conferir", sc:"Sem contato ainda", duv:"Conferida, sem certeza", pag:"Só página de pedidos", tem:"Tem site"};
-const corDe = b => { const e = siteState(b); return alvo(b) ? "sem" : e==="sem" || e==="ver" && (b.confEm || b.semIgEm && !temContato(b)) ? "duv" : e==="ver" && !temContato(b) ? "sc" : e; };
+const COR = {sem:"Sem site", ver:"A conferir", sc:"Falta telefone ou rede", duv:"Conferida, fora da lista", pag:"Só página de pedidos", tem:"Tem site"};
+const corDe = b => { const e = siteState(b); return alvo(b) ? "sem" : e==="sem" || e==="ver" && (b.confEm || b.semIgEm && !temContato(b)) ? "duv" : e==="ver" && !naLista(b) ? "sc" : e; };
 const falta = c => c==="ver" || c==="sc";
 function naCidade(){
   const cid = norm(ui.city+", "+ui.uf), l = results.slice(), tem = new Set(l.map(keyOf));
@@ -340,7 +342,7 @@ NÃO conta: Instagram, Facebook, TikTok, Linktree sem site dentro, Google Maps, 
 Se achar os dois, informe o endereço próprio, e não a página de pedidos ou agendamento. Confirme pela cidade, endereço, telefone ou nome do perfil que o site é desta empresa e não de outra com nome parecido.`;
 const fichaDe = b => `Empresa: ${b.nome}\nEndereço: ${b.endereco||"não informado"}\nCidade: ${placeOf(b)}\nTelefone: ${b.telefone||"não informado"}${waOf(b)?"\nWhatsApp: "+fmtBR(waOf(b).n):""}\nRedes: ${socialsOf(b).map(x=>x.u).join(" ")||"nenhuma conhecida"}`;
 async function checkOne(s, b, run){
-  const p1 = `Descubra se esta empresa tem SITE, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP. O erro mais grave é dizer que não tem site quando tem. Use todo o tempo que precisar e não pare na primeira busca vazia.
+  const p1 = `Descubra se esta empresa tem SITE, qual é o INSTAGRAM dela e, se aparecer, o WHATSAPP e o TELEFONE. O erro mais grave é dizer que não tem site quando tem. Use todo o tempo que precisar e não pare na primeira busca vazia.
 ${fichaDe(b)}
 Faça pelo menos 6 buscas na web DIFERENTES, uma de cada tipo:
 1. nome e cidade; 2. nome junto e sem espaços com ".com.br" e "site oficial"; 3. nome com "cardápio", "pedir online", "agendar" ou "planos", conforme o ramo; 4. o telefone ou WhatsApp; 5. o @ do Instagram ou a página do Facebook, vendo o link que aparece na bio; 6. nome com a rua ou o bairro em guias, no Google Maps e em notícias, que costumam citar o site.
@@ -348,7 +350,7 @@ Tente também o nome sem acento, abreviado, sem palavras como "academia" ou "piz
 ${CONTA_SITE}
 Instagram: informe só o perfil oficial desta empresa; se puder ser de outra, deixe vazio. WhatsApp: só se a página disser que o número é WhatsApp desta empresa; ser celular não basta.
 Endereço: se não foi informado com rua e número, informe o completo que você viu em uma fonte. Situação: "aberta" se há sinal recente de funcionamento, "fechada" só se uma fonte disser que fechou de vez, senão "nao_sei".
-Responda SOMENTE com um objeto JSON: {"situacao":"aberta", "fechada" ou "nao_sei","endereco":"rua, número, bairro, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","buscas":["cada busca que você fez"]}.
+Responda SOMENTE com um objeto JSON: {"situacao":"aberta", "fechada" ou "nao_sei","endereco":"rua, número, bairro, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","telefone":"telefone com DDD desta loja, ou vazio","fonteTelefone":"https:// da página onde viu, ou vazio","buscas":["cada busca que você fez"]}.
 Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida" se a bio tem um link de site ou de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
   const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!a) throw new SyntaxError("resposta vazia");
   if(!leitura1(b, a)) return; const n1 = L(a.buscas,20);
@@ -369,9 +371,10 @@ function leitura1(b, a){
   const n1 = L(a.buscas,20); let site = cleanSite(a.site);
   if(!igOf(b) && (a.instagram || n1.length>=6)) setInsta(b, a.instagram);
   if(!waOf(b) && (a.whatsapp || n1.length>=6)) setWhats(b, a.whatsapp, a.fonteWhatsapp);
+  if(!temTel(b) && a.telefone){ const c = cleanContact({telefone:a.telefone, fonteContato:a.fonteTelefone}); if(c.telefone) [b, saved[keyOf(b)]?.biz].forEach(x=>{ if(x){ x.telefone = c.telefone; x.fonteContato = c.fonteContato; } }); }
   if(a.resultado==="tem" && site) return setSite(b, site);
   // sem WhatsApp nem Instagram a empresa não entra na lista, então não vale a segunda pesquisa
-  if(a.resultado!=="nao_tem" || site || n1.length<6 || !temContato(b)) return;
+  if(a.resultado!=="nao_tem" || site || n1.length<6 || !naLista(b)) return;
   return true;
 }
 function leitura2(b, c){
@@ -548,7 +551,7 @@ function painelHtml(){
     <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
-    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com contato",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
+    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com telefone",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
     <div class="two">
       <section class="panel"><h3>Funil</h3><div class="funnel">${LANES.map(([s,,c])=>{const q=n(v=>v.status===s);return `<div class="fr"><span>${esc(STATUS[s])}</span><div class="prog"><i style="width:${q/max*100}%;background:${c}"></i></div><b>${q}</b></div>`;}).join("")}</div></section>
       <div class="col">
@@ -561,7 +564,7 @@ function painelHtml(){
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
   const list = shown(), pend = aConferir().length, cid4 = naCidade(), bs = daBase(), pinos = [...noMapa(), ...bs.filter(b=>!(ui.fora||[]).includes(b._c))], pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, total = bs.length+results.length, bSite = bs.filter(b=>b._c==="tem"||b._c==="pag").length, resto = results.filter(b=>falta(corDe(b))).length+bs.filter(b=>falta(b._c)).length,  cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
-  return `<div class="ph"><h2>Buscar empresas</h2><p>Escolha o ramo e a cidade: o mapa mostra quem não tem site e tem WhatsApp ou Instagram. Toque nas cores para ver as outras.</p></div>
+  return `<div class="ph"><h2>Buscar empresas</h2><p>Escolha o ramo e a cidade: o mapa mostra quem não tem site e tem telefone, com WhatsApp ou Instagram. Toque nas cores para ver as outras.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
       <div class="field"><label>Ramo</label><button class="btn pickbtn" id="allCats"><span>${esc(ui.cat)}</span><span class="note">Trocar (${CATS.length})</span></button></div>
@@ -602,11 +605,11 @@ function filtered(){
 }
 const opt = (v,l,cur) => `<option value="${esc(v)}" ${v===(cur||"")?"selected":""}>${esc(l)}</option>`;
 function empresasHtml(){
-  const t = all(), nSem = t.filter(([,v])=>alvo(v.biz)).length, nPag = t.filter(([,v])=>soPagina(v.biz)).length, pag = ui.aba==="pag", a = t.filter(([,v])=>naAba(v.biz)), f = filtered(), groups = {}; [...sel].forEach(k=>{ if(!saved[k]||!naAba(saved[k].biz)) sel.delete(k); }); a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
+  const t = all(), nSem = t.filter(([,v])=>alvo(v.biz)).length, nPag = t.filter(([,v])=>soPagina(v.biz)&&temTel(v.biz)).length, pag = ui.aba==="pag", a = t.filter(([,v])=>naAba(v.biz)), f = filtered(), groups = {}; [...sel].forEach(k=>{ if(!saved[k]||!naAba(saved[k].biz)) sel.delete(k); }); a.forEach(([,v])=>{ if(v.grupo) groups[v.grupo]=(groups[v.grupo]||0)+1; });
   const pend = t.filter(([,v])=>pendente(v.biz)).length, fora = t.length-nSem-nPag;
   if(ui.grupo && !groups[ui.grupo]){ ui.grupo = ""; return empresasHtml(); }
   if(!t.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
-  return `<div class="ph"><h2>Empresas</h2><p>${pag?"Têm página de pedidos ou de agendamento, mas não um site próprio.":"Sem site e com WhatsApp ou Instagram, da maior para a menor oportunidade."}${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
+  return `<div class="ph"><h2>Empresas</h2><p>${pag?"Têm página de pedidos ou de agendamento, mas não um site próprio.":"Sem site e com telefone, da maior para a menor oportunidade."}${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
     <div class="seg" role="group" aria-label="Grupo de lojas"><button data-aba="sem" aria-pressed="${!pag}">Sem site (${nSem})</button><button data-aba="pag" aria-pressed="${pag}">Página de pedidos (${nPag})</button></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
