@@ -1,0 +1,6 @@
+node_modules/
+sessao/
+estado.json*
+resultado.json*
+fila-envio*.json
+ligado.pid

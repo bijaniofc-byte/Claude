@@ -80,7 +80,7 @@ function liberaEm(){ const u = ultimoEnvio(); return u ? new Date(u).getTime()+(
 let pulados = new Set(), fura = false, relogio = 0;
 function filaCamp(lista){
   const f = [], cheio = {n:0};
-  all().forEach(([k,v])=>{ const c = lista.find(c=>c.id===v.camp); if(!c || !c.on || !vale(v)) return; const canal = canalDe(c);
+  all().forEach(([k,v])=>{ const c = lista.find(c=>c.id===v.camp); if(!c || !c.on || c.auto || !vale(v)) return; const canal = canalDe(c);
     if(canal!=="email" && !alcanca(v,canal)) return;
     if(v.status==="novo") f.push({k,v,c,n:1}); else if(due(v)) f.push({k,v,c,n:passo(v)+1}); });
   f.sort((a,b)=>pulados.has(a.k)-pulados.has(b.k) || (b.n>1)-(a.n>1) || (canalDe(a.c)==="email"&&!emailOf(a.v))-(canalDe(b.c)==="email"&&!emailOf(b.v)) || scoreOf(b.v.biz).s-scoreOf(a.v.biz).s);
@@ -117,6 +117,7 @@ const linhaSeq = v => {
 const cronometro = ms => { const s = Math.ceil(ms/1000); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); };
 
 function filaHtml(lista){
+  if(lista.every(c=>c.auto)) return "";
   const f = filaCamp(lista), wa = lista.some(c=>c.on&&canalDe(c)==="whats");
   const env = ui.envio && saved[ui.envio.k] && lista.some(c=>c.id===saved[ui.envio.k].camp) ? ui.envio : null;
   const x = env ? {k:env.k, v:saved[env.k], c:campDe(saved[env.k]), n:env.n} : f[0], abre = janela(), espera = liberaEm()-Date.now();
@@ -156,6 +157,7 @@ function campanhasHtml(){
   const m = membros(c.id), r = resumo(m), fim = m.filter(([,v])=>semResposta(v)).length, canal = canalDe(c);
   return `<div class="ph"><button class="lnk" data-camp="">Todas as campanhas</button><h2>${esc(c.nome)}</h2><p>${CANAL[canal]} · ${m.length} ${m.length===1?"empresa":"empresas"} · ${c.on?"ligada":"pausada"}</p></div>
     <div class="row"><button class="btn sm ${c.on?"":"main"}" data-cp="liga">${c.on?"Pausar":"Ligar campanha"}</button><button class="btn sm" data-cp="mais">Adicionar empresas</button><button class="btn sm" data-cp="roteiro">Roteiro e ritmo</button></div>
+    ${canal==="whats"?autoHtml(c):""}
     ${c.on?filaHtml([c]):`<p class="note">Ligue a campanha para montar a fila do dia. Nada é enviado sozinho: você aperta enviar em cada mensagem.</p>`}
     <div class="kpis q4">${stat(r.ab,"Abordadas")}${stat(r.re+(r.ab?` <small>${r.pct}%</small>`:""),"Responderam",1)}${stat(r.fe,"Fechadas")}${stat(dinheiro(r.rs),"Em vendas")}</div>
     ${fim?`<div class="row"><button class="btn sm" data-cp="arquiva">Mover ${fim} sem resposta para Perdido</button></div>`:""}
@@ -215,6 +217,47 @@ function openRoteiro(c){
     persist(); closeSheet(); draw(); toast("Salvo");
   };
 }
+/* ---------- envio automático pelo computador: o app entrega a fila e recebe o resultado ---------- */
+const autoHtml = c => `<section class="panel"><h3>Envio automático</h3><p class="note">${c.auto?"O programa no seu computador envia esta campanha. Depois traga o resultado para ver quem respondeu.":"Um programa no seu computador envia a fila pelo seu WhatsApp. O WhatsApp não permite isso: o número pode ser bloqueado."}</p>
+  <div class="row"><button class="btn sm ${c.auto?"":"main"}" data-cp="baixa">Baixar a fila</button><label class="btn sm" for="campRes">Trazer o resultado</label><input class="hidden" type="file" id="campRes" accept=".json,application/json"></div>
+  ${c.auto?`<button class="lnk" data-cp="mao">Voltar a enviar à mão</button>`:""}</section>`;
+function montaFila(){
+  const itens = [];
+  all().forEach(([k,v])=>{ const c = campDe(v), w = waOf(v.biz); if(!c?.on || !c.auto || canalDe(c)!=="whats" || !w || !vale(v)) return;
+    if(!(v.status==="novo" || emSequencia(v) && passo(v)<3)) return;
+    const textos = [1,2,3].map(n=>textoDe(c,v,n)); if(textos.some(temBuraco)) return;
+    itens.push({k, nome:nomeCurto(v.biz), tel:w.n, n:passo(v), em:passoEm(v)||"", textos, s:scoreOf(v.biz).s}); });
+  itens.sort((a,b)=>b.s-a.s);
+  const parar = all().filter(([,v])=>EM_CONVERSA.includes(v.status)||v.status==="bloqueado"||v.status==="descartado").map(([,v])=>waOf(v.biz)?.n).filter(Boolean);
+  return {tipo:"prospector-fila", feita:hoje(), ritmo, itens:itens.map(({s,...i})=>i), parar};
+}
+async function baixaFila(c){
+  c.on = 1; const era = c.auto; c.auto = 1; const f = montaFila();
+  if(!f.itens.length){ c.auto = era; return toast("Nenhuma loja com WhatsApp para enviar nesta campanha"); }
+  try{ const d = await claude.use("downloads"); if(!d) throw 0; await d.save({filename:"fila-envio.json", data:JSON.stringify(f,null,1)}); }
+  catch(e){ c.auto = era; return toast("A fila não foi salva. Tente de novo e aceite o aviso."); }
+  persist(); draw(); toast(`Fila salva com ${f.itens.length} ${f.itens.length===1?"loja":"lojas"}`);
+}
+function trazResultado(txt){
+  let r; try{ r = JSON.parse(txt); }catch(e){}
+  if(r?.tipo!=="prospector-resultado" || !Array.isArray(r.lojas)) return toast("Esse não é o arquivo resultado.json");
+  let env = 0, resp = 0;
+  r.lojas.forEach(l=>{ const v = saved[l.k]; if(!v) return; const c = campDe(v), h = v.hist = v.hist||[];
+    const aberta = ()=>v.status==="novo"||emSequencia(v);
+    (l.envios||[]).forEach(x=>{ if(h.some(y=>y.at===x.at)) return; h.push({t:nomePasso(c,x.n)+" enviada pelo computador", at:x.at, w:1, s:x.n}); env++;
+      if(!ritmo?.ini) ritmo = {usado:0, ...ritmo, ini:diaBR(x.at)};
+      if(x.n>(v.seq?.n||0)){ v.seq = {n:x.n, em:x.at}; v.contEm = x.at; if(aberta()) v.status = "contatado"; } });
+    if(!l.parou || h.some(y=>y.auto===l.parou)) return;
+    const nota = {respondeu:"Respondeu: "+(l.texto||""), saiu:"Pediu para parar: "+(l.texto||""), semWhats:"Número sem WhatsApp", incerto:"Envio sem confirmação, confira no WhatsApp", manual:"Você conversou pelo celular"}[l.parou];
+    if(!nota) return; h.push({t:nota.slice(0,200), at:l.quando||r.feito, auto:l.parou});
+    if(l.parou==="saiu") v.status = "bloqueado";
+    else if(l.parou==="respondeu"){ if(aberta()){ v.status = "respondeu"; resp++; } }
+    else if(l.parou==="semWhats") v.biz.whatsapp = "";
+  });
+  persist(); draw(); toast(`${env} ${env===1?"envio anotado":"envios anotados"}, ${resp} ${resp===1?"resposta nova":"respostas novas"}`);
+}
+document.addEventListener("change", e=>{ if(e.target.id!=="campRes") return; const f = e.target.files[0]; if(f) f.text().then(trazResultado); e.target.value = ""; });
+
 // bloco da ficha: respostas prontas, reunião e valor
 function conversaHtml(k,v){
   if(v.status==="bloqueado" || v.status==="novo") return "";
@@ -241,6 +284,7 @@ function campClique(e){
   if(d.resp){ setStatus(d.resp,"respondeu"); draw(); openSheet(d.resp); return true; }
   if(d.cp){
     if(d.cp==="nova") openCamp(null); else if(d.cp==="mais") openCamp(null,c.id); else if(d.cp==="roteiro") openRoteiro(c);
+    else if(d.cp==="baixa") baixaFila(c); else if(d.cp==="mao"){ c.auto=0; persist(); draw(); toast("Feche o programa no computador para não enviar em dobro"); }
     else if(d.cp==="liga"){ c.on = c.on?0:1; persist(); draw(); }
     else if(d.cp==="arquiva"){ all().filter(([,v])=>v.camp===c.id&&semResposta(v)).forEach(([k])=>setStatus(k,"descartado")); draw(); }
     else if(d.cp==="exclui"){ if(!b.dataset.ok){ b.dataset.ok=1; b.textContent="Toque de novo para excluir. As empresas continuam na sua base."; return true; } all().forEach(([,v])=>{ if(v.camp===c.id) v.camp=""; }); camps = camps.filter(y=>y.id!==c.id); ui.camp=""; ui.envio=null; persist(); draw(); }

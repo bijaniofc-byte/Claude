@@ -1,0 +1,28 @@
+ENVIADOR DO PROSPECTOR
+
+ANTES DE USAR, SAIBA
+O WhatsApp não permite programas de envio automático que não sejam dele. O seu número pode ser
+bloqueado, mesmo com o ritmo lento. De preferência, use um chip separado só para prospectar.
+
+UMA VEZ SÓ
+1. Instale o Node.js (versão LTS) em https://nodejs.org
+2. Descompacte esta pasta no computador.
+
+PARA ENVIAR
+1. No app, abra a campanha e toque em "Baixar a fila". O arquivo vai para Downloads.
+2. No computador, dois cliques em iniciar.bat (Windows) ou iniciar.command (Mac).
+3. Na primeira vez, leia o código com o celular: WhatsApp > Aparelhos conectados.
+4. Deixe a janela aberta e o computador ligado, sem dormir.
+
+DEPOIS
+No app, toque em "Trazer o resultado" e escolha o arquivo resultado.json desta pasta.
+Quem respondeu aparece em "Respondeu". Responda você mesmo.
+
+COMO ELE SE COMPORTA
+- Dias úteis, das 9h às 18h, com 2 a 6 minutos entre envios.
+- 10 lojas novas por dia na 1ª semana, depois 20, 30 e 40.
+- Retorno 2 dias úteis depois, despedida 4 dias úteis depois do retorno.
+- Para quando a loja responde, quando pedem para sair ou quando você escreve para ela.
+- Se não souber se uma mensagem saiu, não manda de novo.
+
+NUNCA compartilhe a pasta "sessao": ela dá acesso ao seu WhatsApp.
