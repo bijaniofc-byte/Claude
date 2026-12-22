@@ -285,3 +285,4 @@ input.plain[type=text]{padding-left:14px}
 .varias i,.pin{--pc:var(--brass)}.varias .tem,.pin.tem{--pc:#5fa8e0}.varias .ver,.pin.ver{--pc:#a9b8af}.varias .pag,.pin.pag{--pc:#e88f6a}
 .longe .pin{transform:translate(0,7px) rotate(-45deg) scale(.55)}.longe .pin b{visibility:hidden}.longe .pin.lugar{transform:rotate(-45deg)}.longe .pin.lugar b{visibility:visible}
 .pin.duv,.leg .duv,.varias .duv{--pc:#9a8fd0}
+.pin.sc,.leg .sc,.varias .sc{--pc:#5d6b63}

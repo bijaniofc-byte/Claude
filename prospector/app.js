@@ -28,6 +28,7 @@ const store = {
 let saved = store.get("pf_saved", {});
 let ui = Object.assign({cat:CATS[0], uf:"RJ", city:"", bairro:"", q:"", grupo:"", fSt:"", camp:"", aba:"sem"}, store.get("pf_ui", {}));
 { const m = /^(.*?)[\s,\-\/]+([A-Z]{2})$/.exec(ui.city); if(m){ ui.city = m[1]; ui.uf = m[2]; } }   // formato antigo: "Campinas, SP"
+if(!ui.so){ ui.so = 1; ui.fora = ["sc","duv","pag","tem"]; }   // o mapa começa só com quem interessa; as cores ligam o resto
 let camps = store.get("pf_camps", []);
 const CLIENT_URL = "https://claude.ai/artifact/887jdCgo8r3nm3MxUY154z";
 let me = store.get("pf_me", "(21) 97571-9823");
@@ -90,18 +91,20 @@ const REGRA = 2;
 const siteState = b => pagTipo(b) ? "pag" : hasSite(b) ? "tem" : b.semSiteEm && b.semSiteV>=REGRA ? "sem" : "ver";
 const SITE_ORDER = {sem:0, pag:1, ver:2, tem:3};
 const siteTag = b => ({tem:'<span class="tag">Tem site</span>', pag:`<span class="tag">Só página de ${pagTipo(b)}</span>`, sem:'<span class="tag hot">Sem site</span>', ver:'<span class="tag">Site a verificar</span>'})[siteState(b)];
-// O app só mostra quem não tem site (conferido) e tem Instagram; o WhatsApp é um extra. As outras ficam guardadas, para a busca não trazer de novo.
+// O app só mostra quem não tem site (conferido) e tem WhatsApp ou Instagram. As outras ficam guardadas, para a busca não trazer de novo.
 const igOf = b => cleanNet(NETS[0], b.instagram);
-const alvo = b => !b.fechada && siteState(b)==="sem" && !!igOf(b);
+const temContato = b => !!(igOf(b) || waOf(b));
+const alvo = b => !b.fechada && siteState(b)==="sem" && temContato(b);
 const soPagina = b => !b.fechada && siteState(b)==="pag";
 // aba aberta em Empresas: "sem" (sem site) ou "pag" (só página de pedidos ou agendamento)
 const naAba = b => ui.aba==="pag" ? soPagina(b) : alvo(b);
 // ainda pode virar alvo: falta conferir o site ou procurar o Instagram
-const pendente = b => !b.fechada && !alvo(b) && !hasSite(b) && !b.confEm && !(b.semIgEm && !igOf(b));
+const pendente = b => !b.fechada && !alvo(b) && !hasSite(b) && !b.confEm && !(b.semIgEm && !temContato(b));
 const shown = () => results.filter(alvo);
 // no mapa: todas as da busca atual e todas as salvas nesta cidade, com ou sem site; a cor diz a situação
-const COR = {sem:"Sem site", ver:"A conferir", duv:"Conferida, sem certeza", pag:"Só página de pedidos", tem:"Tem site"};
-const corDe = b => { const e = siteState(b); return alvo(b) ? "sem" : e==="sem" || e==="ver" && (b.confEm || b.semIgEm && !igOf(b)) ? "duv" : e; };
+const COR = {sem:"Sem site", ver:"A conferir", sc:"Sem contato ainda", duv:"Conferida, sem certeza", pag:"Só página de pedidos", tem:"Tem site"};
+const corDe = b => { const e = siteState(b); return alvo(b) ? "sem" : e==="sem" || e==="ver" && (b.confEm || b.semIgEm && !temContato(b)) ? "duv" : e==="ver" && !temContato(b) ? "sc" : e; };
+const falta = c => c==="ver" || c==="sc";
 function naCidade(){
   const cid = norm(ui.city+", "+ui.uf), l = results.slice(), tem = new Set(l.map(keyOf));
   return l.concat(all().map(([,v])=>v.biz).filter(b=>norm(b.cidade)===cid && !tem.has(keyOf(b)) && (!baseLigada() || doRamo(b)))).filter(b=>!b.fechada);
@@ -134,14 +137,14 @@ function daBase(){
 }
 // quem conferir primeiro: com Instagram, WhatsApp e telefone
 const pesoBase = b => (igOf(b)?8:0)+(waOf(b)?4:0)+(b.telefone?2:0)+(b.nivel===1?1:0);
-const melhoresBase = (l,n) => l.filter(b=>b._c==="ver").sort((a,b)=>pesoBase(b)-pesoBase(a)).slice(0,n);
+const melhoresBase = (l,n) => l.filter(b=>falta(b._c)).sort((a,b)=>pesoBase(b)-pesoBase(a)).slice(0,n);
 /* resultado da conferência das lojas que não viram contato: guardado em miúdo, para caber milhares.
    Por busca (estado|cidade|ramo), 16 fatias; cada loja é código: "site", "!d|insta" sem certeza, "!i" sem Instagram, "!f" fechada */
 let conf = {k:"", m:{}}, confMuda = new Set(), confTimer = 0, confNuvem = "";
 const confCol = () => claude.use("db").then(db=>db.collection("data/users/"+syncUid+"/lists/conferidas"));
 function leConf(k){ if(conf.k!==k){ soltaConf(); conf = {k, m:store.get("pf_conf|"+k, {})}; confMuda = new Set(); confNuvem = ""; } }
 function aplicaConf(b){
-  const c = conf.m[hash(keyOf(b))]; if(!c || saved[keyOf(b)]) return; const [t,ig] = c.split("|");
+  const c = conf.m[hash(keyOf(b))]; if(!c || saved[keyOf(b)] || c==="!i" && waOf(b)) return; const [t,ig] = c.split("|");
   b.confEm = "1"; if(ig) b.instagram = cleanNet(NETS[0], ig); if(t==="!f") b.fechada = "sim"; else if(t==="!i") b.semIgEm = "sim"; else if(t[0]!=="!") b.site = cleanSite("https://"+t);
 }
 // junta o que outro aparelho já conferiu
@@ -159,18 +162,50 @@ async function soltaConf(){
   catch(e){ console.error("conferidas", e.code||e); if(conf.k===k){ f.forEach(x=>confMuda.add(x)); } }
 }
 document.addEventListener("visibilitychange", ()=>{ if(document.hidden) soltaConf(); });
+// resultado de uma busca que não é a que está aberta
+async function outraConf(k, h, cod){
+  const m = store.get("pf_conf|"+k, {}); m[h] = cod; store.set("pf_conf|"+k, m); if(!cloud) return;
+  const d = (await confCol()).doc(hash(k)+h[0]), a = await d.get(); await d.set({k, m:{...(a.exists?a.data().m:{}), [h]:cod}});
+}
+/* Fila para conferir com o app fechado. Uma tarefa agendada do Claude lê "lists/fila":
+   "app" diz se está ligada e se o app está aberto; cada lote tem 5 lojas (l). Ela marca "pego", confere e grava "r"; aqui o resultado entra e o lote sai. */
+const LOTE = 5, NA_FILA = 150, PEGO = 90*6e4; let filaVez = null, filaAss = "";
+const filaCol = () => claude.use("db").then(db=>db.collection("data/users/"+syncUid+"/lists/fila"));
+const avisaApp = async () => { if(cloud) await (await filaCol()).doc("app").set({ligado:ui.auto!==false, vivo:!document.hidden && checking ? new Date().toISOString() : ""}); };
+function fila(so){ return filaVez = (filaVez||Promise.resolve()).then(()=>rodaFila(so)).catch(e=>console.error("fila", e.code||e)); }
+async function rodaFila(so){
+  if(!cloud || firstSync) return; await avisaApp();
+  const col = await filaCol(), docs = (await col.get()).docs.filter(d=>d.id!=="app").map(d=>({id:d.id, ...d.data()})); let n = 0;
+  for(const d of docs.filter(d=>d.r)){
+    for(const it of d.l||[]){ const o = d.r[it.h]; if(!o?.a) continue; const k = keyOf(it.b); if(saved[k]?.biz && !pendente(saved[k].biz)) continue;
+      const b = saved[k]?.biz || (conf.k===d.k && baseL.l.find(x=>keyOf(x)===k)) || JSON.parse(JSON.stringify(it.b)); if(b.confEm) continue;
+      try{ if(leitura1(b, o.a) && o.c) leitura2(b, o.c); registra(b, {k:d.k, grupo:d.grupo}); n++; }catch(e){ console.error("fila", e); } }
+    persist(); await col.doc(d.id).delete();
+  }
+  if(n){ sortBySite(); persist(); draw(); toast(`${n} ${n===1?"loja conferida":"lojas conferidas"} com o app fechado`); }
+  if(so || ui.auto===false) return;
+  const agora = Date.now(), resto = docs.filter(d=>!d.r), pegos = resto.filter(d=>d.pego && agora-Date.parse(d.pego)<PEGO), ja = new Set(pegos.flatMap(d=>(d.l||[]).map(x=>x.h)));
+  const l = faltam().map(b=>({b, h:hash(keyOf(b))})).filter(x=>!ja.has(x.h)).slice(0,NA_FILA), ass = l.map(x=>x.h).join(); if(!l.length && !baseLigada() || ass===filaAss) return;
+  const k = ui.base||"", grupo = ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+ui.city+", "+ui.uf, t = agora.toString(36);
+  for(let i=0;i*LOTE<l.length;i++) await col.doc("q"+t+String(i).padStart(2,"0")).set({o:i, k, grupo, l:l.slice(i*LOTE,(i+1)*LOTE).map(({b,h})=>{ const c = JSON.parse(JSON.stringify(b)); delete c._c; return {h, b:c}; })});
+  for(const d of resto) if(!pegos.includes(d) && (l.length || d.k===k)) await col.doc(d.id).delete();
+  filaAss = ass;
+}
+setInterval(()=>{ if(!document.hidden && (checking || filaAss)) fila(); }, 5*6e4);
+document.addEventListener("visibilitychange", ()=>{ if(cloud) (document.hidden ? avisaApp() : fila()).catch(()=>{}); });
 // loja conferida: a que interessa vai para a base de contatos; as outras só trocam de cor
 function registra(b, onde){
   const k = keyOf(b), t = saved[k]?.biz; if(!b.confEm) b.confEm = new Date().toLocaleDateString("pt-BR"); if(t && t!==b) t.confEm = b.confEm;
   if(!b.base) return;
-  if(saved[k] || !b.fechada && (alvo(b) || soPagina(b))) return guardaBase(b, onde.grupo);
-  b._c = corDe(b); if(conf.k!==onde.k) return;
+  if(saved[k] || !b.fechada && (alvo(b) || soPagina(b))) return guardaBase(b, onde.grupo, onde.k!==(ui.base||""));
+  b._c = corDe(b);
   const h = hash(k), ig = igOf(b).replace(/^https:\/\/(www\.)?instagram\.com\/|\/$/g,"");
-  conf.m[h] = b.fechada ? "!f" : hasSite(b) ? cleanSite(b.site).replace(/^https?:\/\//,"").slice(0,90) : b.semIgEm && !ig ? "!i" : "!d"+(ig?"|"+ig:"");
+  const cod = b.fechada ? "!f" : hasSite(b) ? cleanSite(b.site).replace(/^https?:\/\//,"").slice(0,90) : b.semIgEm && !temContato(b) ? "!i" : "!d"+(ig?"|"+ig:"");
+  if(conf.k!==onde.k) return outraConf(onde.k, h, cod); conf.m[h] = cod;
   if(b.fechada) baseL.l = baseL.l.filter(x=>x!==b); store.set("pf_conf|"+conf.k, conf.m); confMuda.add(h[0]); agendaConf();
 }
-function guardaBase(b, grupo){ const k = keyOf(b); if(!b.base) return; if(b.fechada){ fechadas.add(k); store.set("pf_fechadas",[...fechadas].slice(-3000)); if(!saved[k]?.hist?.length) delete saved[k]; results = results.filter(x=>keyOf(x)!==k); return; }
-  delete b._c; if(!saved[k]) saved[k] = {biz:b, status:"novo", note:"", grupo:grupo||ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+b.cidade, em:new Date().toISOString()}; if(!results.some(x=>keyOf(x)===k)) results.push(saved[k].biz); }
+function guardaBase(b, grupo, outra){ const k = keyOf(b); if(!b.base) return; if(b.fechada){ fechadas.add(k); store.set("pf_fechadas",[...fechadas].slice(-3000)); if(!saved[k]?.hist?.length) delete saved[k]; results = results.filter(x=>keyOf(x)!==k); return; }
+  delete b._c; if(!saved[k]) saved[k] = {biz:b, status:"novo", note:"", grupo:grupo||ui.cat+" em "+(ui.bairro.trim()?ui.bairro.trim()+", ":"")+b.cidade, em:new Date().toISOString()}; if(!outra && !results.some(x=>keyOf(x)===k)) results.push(saved[k].biz); }
 const noMapa = () => naCidade().filter(b=>!(ui.fora||[]).includes(corDe(b)));
 const aConferir = () => { const cid = norm(ui.city+", "+ui.uf); return all().map(([,v])=>v.biz).filter(b=>pendente(b) && norm(b.cidade)===cid); };
 const sortBySite = () => results.sort((a,b)=>SITE_ORDER[siteState(a)]-SITE_ORDER[siteState(b)]);
@@ -204,18 +239,20 @@ function persist(){ saveLocal(); scheduleFlush(); }   // ver sync.js
 // o que um site mostraria, por tipo de loja
 const SITE_COM = {comida:"cardápio, preços e pedidos",beleza:"serviços, preços e agendamento",barbearia:"cortes, preços e agendamento",fitness:"planos, horários e aulas",luta:"aulas, horários e planos",estudio:"aulas, horários e planos",pet:"serviços, preços e contato",saude:"serviços, horários e agendamento",auto:"serviços, orçamento e contato",servico:"serviços, orçamento e contato",loja:"produtos, preços e contato",escritorio:"serviços e contato",escola:"cursos, horários e matrícula",evento:"fotos, pacotes e orçamento",igreja:"horários, endereço e eventos"};
 const nomeCurto = b => b.nome.split(/\s+[–—|-]\s+|\s*\(/)[0].trim();
-const msgCurta = v => `${nomeCurto(v.biz)}, não encontrei um site de vocês.\nSou o Felipe Bijani e crio sites com ${SITE_COM[tipoLoja(v)]} num lugar só.\nPosso te mostrar um exemplo?`;
-const msgPagina = v => `${nomeCurto(v.biz)}, só achei a página de ${pagTipo(v.biz)} de vocês.\nSou o Felipe Bijani e crio sites próprios, com ${SITE_COM[tipoLoja(v)]} no mesmo lugar.\nPosso te mostrar um exemplo?`;
+const CONVITE = "Sou o Felipe e crio sites. Quer ver um exemplo?";
+const msgCurta = v => `${nomeCurto(v.biz)}, não achei o site de vocês.\n${CONVITE}`;
+const msgPagina = v => `${nomeCurto(v.biz)}, só achei a página de ${pagTipo(v.biz)} de vocês.\n${CONVITE}`;
+const MSG_VELHA = /^.*, (não encontrei um site|só achei a página de \S+) de vocês\.\nSou o Felipe Bijani e crio sites .*\nPosso te mostrar um exemplo\?$/;
 // toda loja aprovada tem mensagem; textos longos antigos que ninguém editou são trocados pela versão curta
 function garanteMsg(){
   let n = 0;
   Object.values(saved).forEach(v=>{ if(!v?.biz || v.loading || v.status==="bloqueado") return;
     if(soPagina(v.biz)){ // troca o texto automático que dizia "não encontrei um site"; o que a pessoa editou fica
-      if(v.msg==null || v.msg===msgCurta(v) || (v.r && !v.r.pag && v.msg===v.r.mensagem)){ const m = msgPagina(v); if(v.msg!==m){ v.msg = m; n++; } if(v.msgVelha){ delete v.msgVelha; n++; } }
+      if(v.msg==null || v.msg===msgCurta(v) || MSG_VELHA.test(v.msg) || (v.r && !v.r.pag && v.msg===v.r.mensagem)){ const m = msgPagina(v); if(v.msg!==m){ v.msg = m; n++; } if(v.msgVelha){ delete v.msgVelha; n++; } }
       return; }
     if(!alvo(v.biz)) return;
-    const longa = v.msg && v.r && v.msg===v.r.mensagem && v.msg.split(/\s+/).length>50;
-    if(v.msg==null || longa){ v.msg = msgCurta(v); n++; } });
+    const longa = v.msg && v.r && v.msg===v.r.mensagem && v.status==="novo" && v.msg.split(/\s+/).length>25;
+    if(v.msg==null || longa || MSG_VELHA.test(v.msg)){ v.msg = msgCurta(v); n++; } });
   return n;
 }
 /* ---------- Claude (pesquisa + texto) ---------- */
@@ -314,15 +351,7 @@ Endereço: se não foi informado com rua e número, informe o completo que você
 Responda SOMENTE com um objeto JSON: {"situacao":"aberta", "fechada" ou "nao_sei","endereco":"rua, número, bairro, ou vazio","resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","linkDaBio":"o que a bio do Instagram ou do Facebook indica: endereço, só WhatsApp, nenhum, ou não consegui ver","instagram":"link do perfil oficial ou vazio","whatsapp":"número com DDD ou vazio","fonteWhatsapp":"https:// da página onde aparece como WhatsApp, ou vazio","buscas":["cada busca que você fez"]}.
 Use "nao_tem" só se fez as 6 buscas e nada indicou um site. Use "duvida" se a bio tem um link de site ou de pedidos que você não conseguiu identificar, se achou um site e não sabe se é dela, ou se buscou menos. Nunca invente endereço.`;
   const a = await s.json(p1, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!a) throw new SyntaxError("resposta vazia");
-  if(a.situacao==="fechada"){ [b, saved[keyOf(b)]?.biz].forEach(x=>{ if(x) x.fechada = new Date().toLocaleDateString("pt-BR"); }); return; }
-  if(a.situacao==="aberta") b.abertaEm = new Date().toLocaleDateString("pt-BR");
-  if(!Enderecos.le(b.endereco)?.num && Enderecos.le(a.endereco)?.num) b.ondeFica = String(a.endereco).slice(0,140);   // o endereço original é parte da chave
-  const n1 = L(a.buscas,20); let site = cleanSite(a.site);
-  if(!igOf(b) && (a.instagram || n1.length>=6)) setInsta(b, a.instagram);
-  if(!waOf(b) && (a.whatsapp || n1.length>=6)) setWhats(b, a.whatsapp, a.fonteWhatsapp);
-  if(a.resultado==="tem" && site) return setSite(b, site);
-  // sem Instagram a empresa não entra na lista, então não vale a segunda pesquisa
-  if(a.resultado!=="nao_tem" || site || n1.length<6 || !igOf(b)) return;
+  if(!leitura1(b, a)) return; const n1 = L(a.buscas,20);
   const p2 = `Outra pessoa pesquisou esta empresa e disse que ela NÃO tem site. Seu trabalho é provar que essa pessoa errou: ache o site.
 ${fichaDe(b)}
 Buscas já feitas, NÃO repita: ${n1.join("; ")}.
@@ -330,7 +359,23 @@ Faça pelo menos 5 buscas novas. Imagine como o endereço do site se chamaria (n
 ${CONTA_SITE}
 Responda SOMENTE com um objeto JSON: {"resultado":"tem" ou "nao_tem" ou "duvida","site":"https://... ou vazio","buscas":["cada busca nova que você fez"]}. Use "duvida" se achou uma pista de site que não conseguiu confirmar. Nunca invente endereço.`;
   const c = await s.json(p2, {webSearch:true, modelTier:"default"}); if(run!==runId) return; if(!c) throw new SyntaxError("resposta vazia");
-  site = cleanSite(c.site);
+  leitura2(b, c);
+}
+// primeira pesquisa: devolve true se ainda vale a segunda
+function leitura1(b, a){
+  if(a.situacao==="fechada"){ [b, saved[keyOf(b)]?.biz].forEach(x=>{ if(x) x.fechada = new Date().toLocaleDateString("pt-BR"); }); return; }
+  if(a.situacao==="aberta") b.abertaEm = new Date().toLocaleDateString("pt-BR");
+  if(!Enderecos.le(b.endereco)?.num && Enderecos.le(a.endereco)?.num) b.ondeFica = String(a.endereco).slice(0,140);   // o endereço original é parte da chave
+  const n1 = L(a.buscas,20); let site = cleanSite(a.site);
+  if(!igOf(b) && (a.instagram || n1.length>=6)) setInsta(b, a.instagram);
+  if(!waOf(b) && (a.whatsapp || n1.length>=6)) setWhats(b, a.whatsapp, a.fonteWhatsapp);
+  if(a.resultado==="tem" && site) return setSite(b, site);
+  // sem WhatsApp nem Instagram a empresa não entra na lista, então não vale a segunda pesquisa
+  if(a.resultado!=="nao_tem" || site || n1.length<6 || !temContato(b)) return;
+  return true;
+}
+function leitura2(b, c){
+  const site = cleanSite(c.site);
   if(c.resultado==="tem" && site) setSite(b, site);
   else if(c.resultado==="nao_tem" && !site && L(c.buscas,20).length>=5) setSite(b, "", true);
 }
@@ -375,17 +420,20 @@ function redesenha(){ leveT = 0; const a = document.activeElement;
 // o que falta: primeiro as salvas, depois as da busca aberta, das mais promissoras para as outras
 const faltam = () => { const s = all().map(([,v])=>v.biz).filter(pendente), t = new Set(s.map(keyOf)); return [...s, ...results.filter(b=>pendente(b)&&!t.has(keyOf(b))), ...melhoresBase(daBase(), 1e9)]; };
 async function retoma(){
+  if(ui.auto===false && !filaAss && sync==="load") return void setTimeout(retoma, 1500);
+  if(ui.auto===false && !filaAss){ filaAss = "-"; fila(true); }
   if(ui.auto===false || job && job.step<3) return;
   if(sync==="load") return void setTimeout(retoma, 1500);   // espera a lista dos outros aparelhos
   try{ await puxaConf(); }catch(e){ console.error("conferidas", e.code||e); }
+  await fila(true);
   if(ui.auto===false || job && job.step<3) return;
-  const l = faltam(); if(checking){ if(checking.auto){ const t = new Set(filaC), n = l.filter(b=>!t.has(b) && !checking.vistos.has(b)); filaC.push(...n); checking.total += n.length; leve(); } return; }
+  setTimeout(fila, 3000); const l = faltam(); if(checking){ if(checking.auto){ const t = new Set(filaC), n = l.filter(b=>!t.has(b) && !checking.vistos.has(b)); filaC.push(...n); checking.total += n.length; leve(); } return; }
   if(l.length) checkSites(l, true); else if(view==="buscar") draw();
 }
-function pausa(){ ui.auto = false; runId++; checking = null; filaC = []; try{ tela?.release(); }catch(e){} soltaConf(); persist(); draw(); }
+function pausa(){ ui.auto = false; runId++; checking = null; filaC = []; try{ tela?.release(); }catch(e){} soltaConf(); persist(); draw(); fila(true); }
 const hora = t => new Date(t).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
 function confTxt(){ const c = checking; if(!c) return ""; const n = x => x.toLocaleString("pt-BR"), t = Date.now()-c.ini-c.parado, falta = c.done>=5 ? t/c.done*(c.total-c.done)/6e4 : 0;
-  return `Conferindo site e Instagram: ${n(c.done)} de ${n(c.total)}. `+(c.volta?`O Claude pediu uma pausa. Volto sozinho às ${hora(c.volta)}.`:falta>90?`Neste ritmo, faltam cerca de ${n(Math.round(falta/60))} horas com o app aberto.`:falta?`Neste ritmo, faltam cerca de ${Math.max(1,Math.round(falta))} min.`:"Deixe o app aberto."); }
+  return `Conferindo site e Instagram: ${n(c.done)} de ${n(c.total)}. `+(c.volta?`O Claude pediu uma pausa. Volto sozinho às ${hora(c.volta)}.`:falta>90?`Neste ritmo, faltam cerca de ${n(Math.round(falta/60))} horas.`:falta?`Neste ritmo, faltam cerca de ${Math.max(1,Math.round(falta))} min.`:"Com o app fechado, sigo mais devagar."); }
 const checkingHtml = () => checking ? `<div class="busy" role="status"><div class="spin"></div><span id="confTxt">${esc(confTxt())}</span><button class="btn sm" id="pausa" style="margin-left:auto">Pausar</button></div>` : "";
 
 const L = (a,n) => Array.isArray(a) ? a.map(String).filter(Boolean).slice(0,n) : [];
@@ -407,7 +455,7 @@ ANTES DE TUDO, ${soPagina(b)?`esta empresa só tem uma página de ${pagTipo(b)} 
 Quem vai escrever: Felipe Bijani, criador de sites para pequenas empresas, que trabalha para clientes em vários lugares, para computador e celular.
 
 Responda SOMENTE com um objeto JSON: {"telefone":"telefone com DDD visto em fonte atual, ou vazio","whatsapp":"WhatsApp com DDD, só se a fonte o apresentar como WhatsApp, ou vazio","fonteContato":"https:// onde viu o número, ou vazio","resumo":"2 a 3 frases sobre o que a empresa faz e como é vista","horario":"horário de funcionamento ou vazio","faixaPreco":"faixa de preço ou vazio","servicos":["até 6 serviços ou produtos principais"],"contatos":["WhatsApp, Instagram, Facebook, e-mail que você achou"],"elogios":["até 3 pontos que clientes elogiam, vindos de avaliações reais"],"reclamacoes":["até 3 queixas ou falhas que aparecem nas avaliações ou na presença online, se houver"],"problemas":["até 3 problemas reais da presença digital, cada um com no máximo 8 palavras, como não ter site, site lento ou desatualizado, informação diferente entre fontes, difícil achar preço ou horário, sem forma de agendar ou pedir online"],"diferencial":"o que a empresa tem de melhor, em uma frase","temSite":true, false ou null se tiver dúvida,"site":"https://... ou vazio","buscasSite":["buscas que você fez para achar o site"],"instagram":"link do perfil oficial ou vazio","facebook":"link ou vazio","tiktok":"link ou vazio","youtube":"link ou vazio","linkedin":"link ou vazio","atividadeRedes":"1 frase sobre se as redes estão ativas (posts recentes, seguidores) ou abandonadas, se você viu","oportunidade":"1 a 2 frases dizendo como um site ajudaria esta empresa, com base no que você achou","mensagem":"texto para WhatsApp","fontes":["https://..."]}
-Regras da mensagem: português do Brasil, simpática, curta e direta. São EXATAMENTE 3 linhas e no máximo 40 palavras no total. (1) O PROBLEMA: uma frase de no máximo 10 palavras, com o nome da empresa e UM só problema real desta loja, visto pelo cliente. Exemplos do tamanho certo: 'K Fitness, não achei os preços de vocês no Google.' ou 'LD Hair, não encontrei onde agendar com vocês online.' Nada de 'Olá, tudo bem?', de explicar a consequência ou de juntar dois problemas. (2) QUEM É E O QUE FAZ, numa frase de no máximo 15 palavras: Felipe Bijani, que cria sites, e como o site resolve esse problema. (3) O CONVITE, numa pergunta de no máximo 8 palavras, como 'Posso te mostrar um exemplo?'. Sem elogios, sem promessas de resultado e sem críticas ofensivas. Use só fatos que você encontrou; se não achou um problema real, use o fato mais forte que encontrou, e nunca invente.`;
+Regras da mensagem: português do Brasil, simpática e direta. São EXATAMENTE 2 linhas e no máximo 22 palavras no total. (1) O PROBLEMA: no máximo 9 palavras, com o nome da empresa e UM só problema real desta loja, visto pelo cliente, como 'K Fitness, não achei os preços de vocês.' ou 'LD Hair, não achei onde agendar online.' (2) Sempre esta linha: '${CONVITE}' Sem saudação, elogio, explicação, promessa ou crítica ofensiva. Use só fatos que você encontrou; nunca invente.`;
     const o = await s.json(prompt, {webSearch:true, modelTier:"default"});
     saved[k].r = {
       resumo:String(o.resumo||""), destaques:Array.isArray(o.destaques)?o.destaques.map(String).slice(0,5):[], temSite:!!o.temSite,
@@ -500,7 +548,7 @@ function painelHtml(){
     <button class="btn main" data-go="buscar">Buscar empresas</button><button class="btn" id="help">Como usar</button>`;
   const ret = a.filter(([,v])=>v.status==="followup"||due(v)), top = a.filter(([,v])=>v.status==="novo").sort((x,y)=>scoreOf(y[1].biz).s-scoreOf(x[1].biz).s).slice(0,5), max = Math.max(1,...LANES.map(([s])=>n(v=>v.status===s)));
   return `<div class="ph"><h2>${h<12?"Bom dia":h<18?"Boa tarde":"Boa noite"}, Felipe</h2><p>${ret.length?ret.length+(ret.length===1?" empresa espera":" empresas esperam")+" um retorno seu.":"Nenhum retorno pendente hoje."}</p></div>
-    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com Instagram",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
+    <div class="kpis">${stat(n(v=>alvo(v.biz)),"Sem site e com contato",1)}${stat(n(v=>v.status==="novo"),"Esperando contato")}${stat(n(v=>v.status!=="novo"),"Abordadas")}${stat(whatsToday(),"Abertas hoje")}${stat(n(v=>v.status==="fechado"),"Fechadas")}</div>
     <div class="two">
       <section class="panel"><h3>Funil</h3><div class="funnel">${LANES.map(([s,,c])=>{const q=n(v=>v.status===s);return `<div class="fr"><span>${esc(STATUS[s])}</span><div class="prog"><i style="width:${q/max*100}%;background:${c}"></i></div><b>${q}</b></div>`;}).join("")}</div></section>
       <div class="col">
@@ -512,8 +560,8 @@ function painelHtml(){
 
 function buscarHtml(){
   const j = job, run = j && j.step<3, step = (i,t) => `<span class="${j.step>i?"ok":j.step===i?"now":""}"><i></i>${t}</span>`;
-  const list = shown(), pend = aConferir().length, cid4 = naCidade(), bs = daBase(), pinos = [...noMapa(), ...bs.filter(b=>!(ui.fora||[]).includes(b._c))], pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, total = bs.length+results.length, bSite = bs.filter(b=>b._c==="tem"||b._c==="pag").length, resto = results.filter(b=>corDe(b)==="ver").length+bs.filter(b=>b._c==="ver").length,  cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
-  return `<div class="ph"><h2>Buscar empresas</h2><p>Escolha o ramo e a cidade: todas as lojas aparecem no mapa, cada uma no seu endereço. A cor mostra quem tem site.</p></div>
+  const list = shown(), pend = aConferir().length, cid4 = naCidade(), bs = daBase(), pinos = [...noMapa(), ...bs.filter(b=>!(ui.fora||[]).includes(b._c))], pos = pinos.map(posOf), semPos = pos.filter(p=>!p).length, aprox = pos.filter(p=>p?.aprox).length, comSite = results.filter(hasSite).length, soPag = results.filter(soPagina).length, total = bs.length+results.length, bSite = bs.filter(b=>b._c==="tem"||b._c==="pag").length, resto = results.filter(b=>falta(corDe(b))).length+bs.filter(b=>falta(b._c)).length,  cid = ui.city.trim()+", "+ui.uf, reg = (ui.bairro.trim()?ui.bairro.trim()+", ":"")+cid;
+  return `<div class="ph"><h2>Buscar empresas</h2><p>Escolha o ramo e a cidade: o mapa mostra quem não tem site e tem WhatsApp ou Instagram. Toque nas cores para ver as outras.</p></div>
   <div class="two mapfirst"><div class="col">
     <section class="panel">
       <div class="field"><label>Ramo</label><button class="btn pickbtn" id="allCats"><span>${esc(ui.cat)}</span><span class="note">Trocar (${CATS.length})</span></button></div>
@@ -531,7 +579,7 @@ function buscarHtml(){
       <div class="steps">${step(0,"Pôr no mapa e procurar na web")}${step(1,"Salvar as novas")}${step(3,"Pronto")}</div>
       <div class="stats">${stat(total.toLocaleString("pt-BR"),"No mapa",1)}${stat(list.length,"Sem site")}${stat((comSite+bSite).toLocaleString("pt-BR"),"Têm site ou página")}${stat(resto.toLocaleString("pt-BR"),"A conferir")}</div>
       ${!run&&!results.length&&j.rep?`<p class="note">As empresas encontradas já estavam na sua base.</p>`:""}
-      ${!run&&results.length&&!bs.length&&!list.length&&!j.stopped&&!errMsg?`<p class="note">Nenhuma empresa com Instagram e sem site confirmada aqui. Tente outro bairro ou um ramo parecido.</p>`:""}
+      ${!run&&results.length&&!bs.length&&!list.length&&!j.stopped&&!errMsg?`<p class="note">Nenhuma empresa sem site e com contato confirmada aqui. Tente outro bairro ou um ramo parecido.</p>`:""}
       ${baseErro?`<p class="note">${esc(baseErro)}</p>`:""}${run?`<p class="note">O mapa já pode ser usado. Quando terminar de procurar, confiro o site de todas sozinho.</p>`:`<button class="btn" id="verGrupo">Ver na minha base</button>`}
     </section>`:""}
   </div>
@@ -558,14 +606,14 @@ function empresasHtml(){
   const pend = t.filter(([,v])=>pendente(v.biz)).length, fora = t.length-nSem-nPag;
   if(ui.grupo && !groups[ui.grupo]){ ui.grupo = ""; return empresasHtml(); }
   if(!t.length) return `<div class="ph"><h2>Empresas</h2></div><div class="empty">${sync==="load"?"Carregando sua lista…":"Sua base está vazia. Tudo o que você buscar fica guardado aqui."}</div><button class="btn main" data-go="buscar">Buscar empresas</button>`;
-  return `<div class="ph"><h2>Empresas</h2><p>${pag?"Têm página de pedidos ou de agendamento, mas não um site próprio.":"Com Instagram e sem site, da maior para a menor oportunidade."}${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
+  return `<div class="ph"><h2>Empresas</h2><p>${pag?"Têm página de pedidos ou de agendamento, mas não um site próprio.":"Sem site e com WhatsApp ou Instagram, da maior para a menor oportunidade."}${fora?` ${fora} ${fora===1?"ficou escondida":"ficaram escondidas"}.`:""}</p></div>
     <div class="seg" role="group" aria-label="Grupo de lojas"><button data-aba="sem" aria-pressed="${!pag}">Sem site (${nSem})</button><button data-aba="pag" aria-pressed="${pag}">Página de pedidos (${nPag})</button></div>
     <div class="chips"><button class="chip" data-grupo="" aria-pressed="${!ui.grupo}">Todas ${a.length}</button>${Object.entries(groups).map(([g,n])=>`<button class="chip" data-grupo="${esc(g)}" aria-pressed="${g===ui.grupo}">${esc(g)} ${n}</button>`).join("")}</div>
     <div class="tools"><input class="plain" type="text" id="q" placeholder="Nome ou endereço" aria-label="Procurar por nome ou endereço" value="${esc(ui.q)}">
       <div class="f3"><select id="fSt" aria-label="Etapa">${opt("","Etapa",ui.fSt)+Object.entries(STATUS).map(([s,l])=>opt(s,l,ui.fSt)).join("")}</select></div></div>
     ${checkingHtml()}${bulk?`<div class="busy" role="status"><div class="spin"></div><span>Pesquisando ${bulk.done+1} de ${bulk.total}</span><button class="btn sm" id="bulkStop" style="margin-left:auto">Parar</button></div>`:""}
     <div class="row"><button class="btn sm" id="selAll">${f.length&&f.every(([k])=>sel.has(k))?"Limpar seleção":"Selecionar "+f.length}</button><button class="btn sm" id="csv">Exportar planilha</button>${pend&&!checking&&!(job&&job.step<3)?`<button class="btn sm" id="recheck">Conferir ${pend} sem certeza</button>`:""}</div>
-    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":pag?"Nenhuma loja só com página de pedidos ainda.":"Nenhuma empresa com Instagram e sem site confirmada ainda."}</div>`}
+    ${f.length?`<div class="list">${f.map(([k,v])=>cardHtml(v.biz,k,true)).join("")}</div>`:`<div class="empty">${a.length?"Nenhuma empresa com esses filtros.":pag?"Nenhuma loja só com página de pedidos ainda.":"Nenhuma empresa sem site e com contato confirmada ainda."}</div>`}
     ${sel.size?`<div class="actbar"><b>${sel.size} ${sel.size===1?"selecionada":"selecionadas"}</b><button class="btn main sm" id="toCamp">Pôr em campanha</button><button class="btn sm" id="bulk" ${bulk?"disabled":""}>Pesquisar e escrever</button></div>`:""}`;
 }
 
@@ -864,7 +912,7 @@ function openSettings(){
   $("#meSave").onclick = ()=>{ const v=$("#meNum").value.trim(); if(v && !validBR(v)){ toast("Número inválido. Use DDD + número."); return; } me = v; persist(); closeSheet(); toast("Salvo"); };
 }
 function openHelp(){
-  const p = [["Busque","Em Buscar, escolha ramo, estado e cidade. Todas as empresas encontradas entram no mapa, e a cor do alfinete mostra quem tem site. Depois o app confere uma por uma, e as sem site com Instagram vão para a lista. Deixe a tela aberta até terminar."],
+  const p = [["Busque","Em Buscar, escolha ramo, estado e cidade. Todas as empresas encontradas entram no mapa, e o mapa mostra quem não tem site e tem contato. Depois o app confere uma por uma, e as sem site com WhatsApp ou Instagram vão para a lista. Deixe a tela aberta até terminar."],
     ["Escolha as melhores","Em Empresas, as notas mais altas ficam em cima. Nota alta quer dizer: bem avaliada e com contato. Um botão mostra as sem site e o outro as que só têm página de pedidos."],
     ["Peça a mensagem","Abra a empresa e a mensagem curta já está lá. Para uma mais pessoal, toque em “Pesquisar mais e personalizar a mensagem”. Leia e ajuste antes de mandar."],
     ["Monte uma campanha","Marque as empresas e toque em “Pôr em campanha”. Elas viram cartões em um quadro."],
@@ -920,7 +968,7 @@ const ACT = {
   allCats:openPicker, go:()=>search(), stop:stopSearch, csv:exportCsv,
   verGrupo:()=>{ Object.assign(ui,{aba:"sem",grupo:job.novas?job.grupo:"",q:"",fSt:""}); go("empresas"); },
   selAll:()=>{ const f=filtered(), on=f.every(([k])=>sel.has(k)); f.forEach(([k])=>on?sel.delete(k):sel.add(k)); draw(); },
-  segue:()=>{ ui.auto = true; ultima = ""; persist(); retoma(); }, pausa,
+  segue:()=>{ ui.auto = true; filaAss = ""; ultima = ""; persist(); retoma(); }, pausa,
   recheck:()=>checkSites(all().map(([,v])=>v.biz).filter(pendente)),
   toCamp:()=>openCamp([...sel]), bulk:()=>runBulk([...sel]), bulkStop:()=>{ bulkStop=true; toast("Paro depois desta empresa"); },
   campDel:()=>{ const b=$("#campDel"); if(!b.dataset.ok){ b.dataset.ok=1; b.textContent="Toque de novo para excluir"; return; } all().forEach(([,v])=>{ if(v.camp===ui.camp) v.camp=""; }); camps=camps.filter(c=>c.id!==ui.camp); ui.camp=""; persist(); draw(); }

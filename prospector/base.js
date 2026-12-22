@@ -24,7 +24,7 @@ const Base = (()=>{
 })();
 
 /* Desenha milhares de alfinetes, e as ruas quando o mapa está perto, em uma só tela */
-const COR_PINO = {sem:"#d9b96e", ver:"#a9b8af", duv:"#9a8fd0", pag:"#e88f6a", tem:"#5fa8e0"};
+const COR_PINO = {sem:"#d9b96e", ver:"#a9b8af", duv:"#9a8fd0", sc:"#5d6b63", pag:"#e88f6a", tem:"#5fa8e0"};
 function camadaLojas(L){
   return L.Layer.extend({
     pontos:[], ruas:null,
