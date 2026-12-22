@@ -2,3 +2,4 @@ prospector/enderecos/
 prospector/ferramentas/*.so
 prospector/lojas/
 prospector/ferramentas/__pycache__/
+clientes/
